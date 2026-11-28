@@ -1,7 +1,7 @@
 # GuicedEE REST Client
 
 [![Build](https://github.com/GuicedEE/Rest-Client/actions/workflows/build.yml/badge.svg)](https://github.com/GuicedEE/Rest-Client/actions/workflows/build.yml)
-[![Maven Central](https://img.shields.io/maven-central/v/com.guicedee/rest-client)](https://github.com/GuicedEE/Rest-Client)
+[![Maven Central](https://img.shields.io/maven-central/v/guiced.net/rest-client)](https://github.com/GuicedEE/Rest-Client)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ![Java 25+](https://img.shields.io/badge/Java-25%2B-green)
@@ -17,7 +17,7 @@ Built on [Vert.x Web Client](https://vertx.io/docs/vertx-web-client/java/) · [G
 
 ```xml
 <dependency>
-  <groupId>com.guicedee</groupId>
+  <groupId>guiced.net</groupId>
   <artifactId>rest-client</artifactId>
 </dependency>
 ```
@@ -26,7 +26,7 @@ Built on [Vert.x Web Client](https://vertx.io/docs/vertx-web-client/java/) · [G
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("com.guicedee:rest-client:2.4.1")
+implementation("guiced.net:rest-client:2.6.0")
 ```
 </details>
 
@@ -433,11 +433,11 @@ Just add both modules — no additional configuration needed:
 
 ```xml
 <dependency>
-  <groupId>com.guicedee</groupId>
+  <groupId>guiced.net</groupId>
   <artifactId>service-registry</artifactId>
 </dependency>
 <dependency>
-  <groupId>com.guicedee</groupId>
+  <groupId>guiced.net</groupId>
   <artifactId>rest-client</artifactId>
 </dependency>
 ```
