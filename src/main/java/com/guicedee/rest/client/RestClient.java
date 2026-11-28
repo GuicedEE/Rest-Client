@@ -1,6 +1,5 @@
 package com.guicedee.rest.client;
 
-import tools.jackson.databind.JavaType;
 import tools.jackson.databind.ObjectMapper;
 import com.guicedee.client.IGuiceContext;
 import com.guicedee.telemetry.GuicedTelemetry;
@@ -16,14 +15,18 @@ import io.vertx.ext.web.client.HttpRequest;
 import io.vertx.ext.web.client.HttpResponse;
 import io.vertx.ext.web.client.WebClient;
 import io.vertx.ext.web.codec.BodyCodec;
+import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.extern.log4j.Log4j2;
+import org.apache.logging.log4j.LogManager;
 
 import java.lang.reflect.Type;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.TreeMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -67,7 +70,6 @@ import static com.guicedee.modules.services.jsonrepresentation.ObjectBinderKeys.
  * @param <Send>    the request body type
  * @param <Receive> the response body type
  */
-@Log4j2
 @Getter
 public class RestClient<Send, Receive> {
     private final WebClient webClient;
@@ -77,7 +79,20 @@ public class RestClient<Send, Receive> {
     private final Type sendType;
     private final Type receiveType;
     private final Class<Receive> receiveClass;
+    @Getter(AccessLevel.NONE)
+    private final String method;
     private final HttpMethod defaultMethod;
+    @Getter(AccessLevel.NONE)
+    private final Exchange<Send, Receive> exchange;
+
+    private static final class VertxLog {
+        private static final org.apache.logging.log4j.Logger INSTANCE = LogManager.getLogger(RestClient.class);
+    }
+
+    @FunctionalInterface
+    private interface Exchange<S, R> {
+        Uni<R> send(S body, Map<String, String> headers, Map<String, String> query, Map<String, String> path);
+    }
 
     @SuppressWarnings("unchecked")
     public RestClient(WebClient webClient, Endpoint endpoint, String endpointName, String baseUrl,
@@ -90,6 +105,42 @@ public class RestClient<Send, Receive> {
         this.receiveType = receiveType;
         this.receiveClass = receiveClass != null ? (Class<Receive>) receiveClass : (Class<Receive>) Object.class;
         this.defaultMethod = HttpMethod.valueOf(this.endpoint.method());
+        this.method = defaultMethod.name();
+        this.exchange = this::sendVertx;
+    }
+
+    private RestClient(RestClientTransport transport, ObjectMapper mapper, String endpointName, String url,
+                       String method, Type sendType, Type receiveType, Class<Receive> receiveClass,
+                       RestClientTransport.Options options) {
+        this.webClient = null;
+        this.endpoint = null;
+        this.endpointName = Objects.requireNonNull(endpointName);
+        this.baseUrl = Objects.requireNonNull(url);
+        this.method = Objects.requireNonNull(method);
+        this.defaultMethod = null;
+        this.sendType = sendType;
+        this.receiveType = Objects.requireNonNull(receiveType);
+        this.receiveClass = Objects.requireNonNull(receiveClass);
+        Objects.requireNonNull(transport);
+        Objects.requireNonNull(mapper);
+        Objects.requireNonNull(options);
+        String typeName = receiveClass.getName();
+        if (receiveClass == Object.class || typeName.equals("io.vertx.core.buffer.Buffer")
+                || typeName.equals("io.vertx.core.json.JsonObject") || typeName.equals("io.vertx.core.json.JsonArray")) {
+            throw new IllegalArgumentException("Transport client requires a portable response type: " + typeName);
+        }
+        this.exchange = (body, headers, query, path) -> sendThrough(transport, mapper, options, body, headers, query, path);
+    }
+
+    /** Creates a client with an explicit mapper and transport. Authentication can be supplied in request headers. */
+    public static <S, R> RestClient<S, R> usingTransport(RestClientTransport transport, ObjectMapper mapper,
+            String endpointName, String url, String method, Type sendType, Type receiveType,
+            Class<R> receiveClass, RestClientTransport.Options options) {
+        return new RestClient<>(transport, mapper, endpointName, url, method, sendType, receiveType, receiveClass, options);
+    }
+
+    public HttpMethod getDefaultMethod() {
+        return defaultMethod == null ? HttpMethod.valueOf(method) : defaultMethod;
     }
 
     // 
@@ -247,148 +298,143 @@ public class RestClient<Send, Receive> {
     // Internal — single execution path
     // 
 
-    @SuppressWarnings("unchecked")
     private Uni<Receive> doSend(Send body, Map<String, String> headers, Map<String, String> queryParams,
-                                Map<String, String> pathParams) {
-        return Uni.createFrom().deferred(() -> {
-            String resolvedUrl = resolvePathParams(baseUrl, pathParams);
-            AtomicReference<Span> spanRef = new AtomicReference<>();
-            try {
-                URI uri = URI.create(resolvedUrl);
-                String host = uri.getHost();
-                String path = uri.getRawPath() != null ? uri.getRawPath() : "/";
+                               Map<String, String> pathParams) {
+        return Uni.createFrom().deferred(() -> exchange.send(body, headers, queryParams, pathParams));
+    }
 
-                // Relative path (no scheme/host) — default to localhost
-                if (host == null || host.isEmpty()) {
-                    host = "localhost";
-                    path = resolvedUrl.startsWith("/") ? resolvedUrl : "/" + resolvedUrl;
-                    int qIdx = path.indexOf('?');
-                    if (qIdx >= 0) path = path.substring(0, qIdx);
-                }
-
-                int port = uri.getPort();
-                boolean isSsl = "https".equalsIgnoreCase(uri.getScheme()) || endpoint.options().ssl();
-                if (port == -1) {
-                    port = isSsl ? 443 : 80;
-                }
-
-                HttpRequest<Buffer> raw = webClient.request(defaultMethod, port, host, path);
-                raw.ssl(isSsl);
-                final Span span = GuicedTelemetry.startClientSpan(defaultMethod.name(), resolvedUrl);
-                spanRef.set(span);
-                try (var ignored = GuicedTelemetry.makeCurrent(span)) {
-                    GuicedTelemetry.inject(raw.headers());
-                }
-
-                ObjectMapper objectMapper = IGuiceContext.get(DefaultObjectMapper);
-
-                // Always receive as buffer — we deserialize with DefaultObjectMapper in the response chain
-                HttpRequest<Buffer> request = raw.as(BodyCodec.buffer());
-
-                // Timeouts
-                EndpointOptions opts = endpoint.options();
-                if (opts.connectTimeout() > 0) request.connectTimeout(opts.connectTimeout());
-                if (opts.idleTimeout() > 0) request.idleTimeout(opts.idleTimeout());
-                if (opts.readTimeout() > 0) request.timeout(opts.readTimeout());
-
-                // Default headers
-                if (!opts.defaultAccept().isEmpty()) request.putHeader("Accept", opts.defaultAccept());
-                if (!opts.defaultContentType().isEmpty()) request.putHeader("Content-Type", opts.defaultContentType());
-
-                // Follow redirects
-                request.followRedirects(opts.followRedirects());
-
-                // Authentication
-                applyAuthentication(request);
-
-                // URI query string
-                if (uri.getQuery() != null && !uri.getQuery().isEmpty()) {
-                    for (String param : uri.getQuery().split("&")) {
-                        String[] kv = param.split("=", 2);
-                        if (kv.length == 2) request.addQueryParam(kv[0], kv[1]);
-                    }
-                }
-
-                // Additional query params / headers
-                if (queryParams != null) queryParams.forEach(request::addQueryParam);
-                if (headers != null) headers.forEach(request::putHeader);
-
-                // Dispatch — serialize body with DefaultObjectMapper
-                Future<HttpResponse<Buffer>> vertxFuture;
-                if (body != null) {
-                    Buffer buffer;
-                    if (body instanceof byte[] rawBytes) {
-                        // Send raw bytes directly without JSON encoding
-                        buffer = Buffer.buffer(rawBytes);
-                        if (!opts.defaultContentType().isEmpty()) {
-                            request.putHeader("Content-Type", opts.defaultContentType());
-                        } else {
-                            request.putHeader("Content-Type", "application/octet-stream");
-                        }
-                    } else {
-                        byte[] jsonBytes = objectMapper.writeValueAsBytes(body);
-                        buffer = Buffer.buffer(jsonBytes);
-                        if (!opts.defaultContentType().isEmpty()) {
-                            request.putHeader("Content-Type", opts.defaultContentType());
-                        } else {
-                            request.putHeader("Content-Type", "application/json");
-                        }
-                    }
-                    vertxFuture = request.sendBuffer(buffer);
-                } else {
-                    vertxFuture = request.send();
-                }
-
-                return GuicedTelemetry.finish(span, Uni.createFrom().completionStage(vertxFuture.toCompletionStage())
-                        .map(resp -> {
-                            int status = resp.statusCode();
-                            span.setAttribute("http.response.status_code", status);
-                            if (status >= 200 && status < 300) {
-                                Buffer responseBuffer = resp.body();
-                                if (responseBuffer == null || responseBuffer.length() == 0) {
-                                    return null;
-                                }
-                                try {
-                                    if (receiveClass == String.class) {
-                                        return (Receive) responseBuffer.toString();
-                                    } else if (receiveClass == byte[].class) {
-                                        return (Receive) responseBuffer.getBytes();
-                                    } else if (receiveClass == io.vertx.core.json.JsonObject.class) {
-                                        // Vert.x JSON trees are wire documents, not Jackson beans.
-                                        // Bean decoding can silently discard their top-level fields.
-                                        return (Receive) responseBuffer.toJsonObject();
-                                    } else if (receiveClass == io.vertx.core.json.JsonArray.class) {
-                                        return (Receive) responseBuffer.toJsonArray();
-                                    } else if (receiveClass != null && receiveClass != Void.class && receiveClass != Object.class) {
-                                        // Use full generic type so collections/arrays honour element types
-                                        JavaType javaType = objectMapper.getTypeFactory().constructType(receiveType);
-                                        return objectMapper.readValue(responseBuffer.getBytes(), javaType);
-                                    } else {
-                                        return (Receive) responseBuffer;
-                                    }
-                                } catch (Exception e) {
-                                    throw new RestClientException(status, "Deserialization failed for " + receiveClass.getSimpleName(),
-                                            responseBuffer.toString(), e);
-                                }
-                            }
-                            throw new RestClientException(status, resp.statusMessage(),
-                                    resp.body() != null ? resp.body().toString() : null);
-                        })
-                        .onFailure().transform(err -> {
-                            if (err instanceof RestClientException rce) {
-                                log.warn("[{}] REST {} {} returned {}", endpointName, defaultMethod, resolvedUrl, rce.getStatusCode());
-                                return rce;
-                            }
-                            log.error("[{}] REST {} {} failed: {}", endpointName, defaultMethod, resolvedUrl, err.getMessage(), err);
-                            return new RestClientException("[" + endpointName + "] REST " + defaultMethod + " " + resolvedUrl + " failed: " + err.getMessage(), err);
-                        }));
-            } catch (Exception e) {
-                GuicedTelemetry.end(spanRef.get(), e);
-                log.error("[{}] Error preparing REST request {} {}: {}", endpointName, defaultMethod, resolvedUrl, e.getMessage(), e);
-                return Uni.createFrom().failure(
-                        new RestClientException("[" + endpointName + "] Error preparing REST request " + defaultMethod + " " + resolvedUrl + ": " + e.getMessage(), e));
+    @SuppressWarnings("unchecked")
+    private Uni<Receive> sendVertx(Send body, Map<String, String> headers, Map<String, String> queryParams,
+                                   Map<String, String> pathParams) {
+        String resolvedUrl = resolvePathParams(baseUrl, pathParams);
+        AtomicReference<Span> spanRef = new AtomicReference<>();
+        try {
+            var target = RestClientTarget.parse(resolvedUrl, endpoint.options().ssl());
+            HttpRequest<Buffer> raw = webClient.request(defaultMethod, target.port(), target.host(), target.path());
+            raw.ssl(target.tls());
+            final Span span = GuicedTelemetry.startClientSpan(defaultMethod.name(), resolvedUrl);
+            spanRef.set(span);
+            try (var ignored = GuicedTelemetry.makeCurrent(span)) {
+                GuicedTelemetry.inject(raw.headers());
             }
-        });
+
+            ObjectMapper objectMapper = IGuiceContext.get(DefaultObjectMapper);
+
+            // Always receive as buffer — we deserialize with DefaultObjectMapper in the response chain
+            HttpRequest<Buffer> request = raw.as(BodyCodec.buffer());
+
+            // Timeouts
+            EndpointOptions opts = endpoint.options();
+            if (opts.connectTimeout() > 0) request.connectTimeout(opts.connectTimeout());
+            if (opts.idleTimeout() > 0) request.idleTimeout(opts.idleTimeout());
+            if (opts.readTimeout() > 0) request.timeout(opts.readTimeout());
+
+            // Default headers
+            if (!opts.defaultAccept().isEmpty()) request.putHeader("Accept", opts.defaultAccept());
+            if (!opts.defaultContentType().isEmpty()) request.putHeader("Content-Type", opts.defaultContentType());
+
+            // Follow redirects
+            request.followRedirects(opts.followRedirects());
+
+            // Authentication
+            applyAuthentication(request);
+
+            target.forEachQuery(request::addQueryParam);
+
+            // Additional query params / headers
+            if (queryParams != null) queryParams.forEach(request::addQueryParam);
+            if (headers != null) headers.forEach(request::putHeader);
+
+            // Dispatch — serialize body with DefaultObjectMapper
+            Future<HttpResponse<Buffer>> vertxFuture;
+            if (body != null) {
+                Buffer buffer;
+                if (body instanceof byte[] rawBytes) {
+                    // Send raw bytes directly without JSON encoding
+                    buffer = Buffer.buffer(rawBytes);
+                    if (!opts.defaultContentType().isEmpty()) {
+                        request.putHeader("Content-Type", opts.defaultContentType());
+                    } else {
+                        request.putHeader("Content-Type", "application/octet-stream");
+                    }
+                } else {
+                    byte[] jsonBytes = RestClientPayload.encode(objectMapper, body);
+                    buffer = Buffer.buffer(jsonBytes);
+                    if (!opts.defaultContentType().isEmpty()) {
+                        request.putHeader("Content-Type", opts.defaultContentType());
+                    } else {
+                        request.putHeader("Content-Type", "application/json");
+                    }
+                }
+                vertxFuture = request.sendBuffer(buffer);
+            } else {
+                vertxFuture = request.send();
+            }
+
+            return GuicedTelemetry.finish(span, Uni.createFrom().completionStage(vertxFuture.toCompletionStage())
+                    .map(resp -> {
+                        int status = resp.statusCode();
+                        span.setAttribute("http.response.status_code", status);
+                        Buffer response = resp.body();
+                        return RestClientPayload.response(status, resp.statusMessage(), receiveClass,
+                                () -> response == null ? null : response.toString(), () -> {
+                                    if (response == null || response.length() == 0) return null;
+                                    if (receiveClass == String.class) return (Receive) response.toString();
+                                    if (receiveClass == byte[].class) return (Receive) response.getBytes();
+                                    if (receiveClass == io.vertx.core.json.JsonObject.class) return (Receive) response.toJsonObject();
+                                    if (receiveClass == io.vertx.core.json.JsonArray.class) return (Receive) response.toJsonArray();
+                                    if (receiveClass == Void.class || receiveClass == Object.class) return (Receive) response;
+                                    return RestClientPayload.decode(objectMapper, response.getBytes(), receiveType, receiveClass);
+                                });
+                    })
+                    .onFailure().transform(err -> {
+                        if (err instanceof RestClientException rce) {
+                            VertxLog.INSTANCE.warn("[{}] REST {} {} returned {}", endpointName, defaultMethod, resolvedUrl, rce.getStatusCode());
+                            return rce;
+                        }
+                        VertxLog.INSTANCE.error("[{}] REST {} {} failed: {}", endpointName, defaultMethod, resolvedUrl, err.getMessage(), err);
+                        return new RestClientException("[" + endpointName + "] REST " + defaultMethod + " " + resolvedUrl + " failed: " + err.getMessage(), err);
+                    }));
+        } catch (Exception e) {
+            GuicedTelemetry.end(spanRef.get(), e);
+            VertxLog.INSTANCE.error("[{}] Error preparing REST request {} {}: {}", endpointName, method, resolvedUrl, e.getMessage(), e);
+            return Uni.createFrom().failure(preparationFailure(resolvedUrl, e));
+        }
+    }
+
+    private Uni<Receive> sendThrough(RestClientTransport transport, ObjectMapper mapper, RestClientTransport.Options options,
+                                     Send body, Map<String, String> headers, Map<String, String> query, Map<String, String> path) {
+        String url = resolvePathParams(baseUrl, path);
+        try {
+            var target = RestClientTarget.parse(url, options.forceTls());
+            var queryParameters = new ArrayList<RestClientTransport.Parameter>();
+            target.forEachQuery((name, value) -> queryParameters.add(new RestClientTransport.Parameter(name, value)));
+            if (query != null) query.forEach((name, value) -> queryParameters.add(new RestClientTransport.Parameter(name, value)));
+            Map<String, String> requestHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            if (!options.accept().isEmpty()) requestHeaders.put("Accept", options.accept());
+            if (!options.contentType().isEmpty()) requestHeaders.put("Content-Type", options.contentType());
+            if (headers != null) requestHeaders.putAll(headers);
+            byte[] payload = null;
+            if (body != null) {
+                payload = RestClientPayload.encode(mapper, body);
+                String contentType = body instanceof byte[] ? "application/octet-stream" : "application/json";
+                requestHeaders.put("Content-Type", options.contentType().isEmpty() ? contentType : options.contentType());
+            }
+            var request = new RestClientTransport.Request(method, target.host(), target.port(), target.tls(), target.path(),
+                    List.copyOf(queryParameters), Map.copyOf(requestHeaders), payload, options.timeoutMillis());
+            return RestClientRedirects.exchange(transport, request, options).map(response -> RestClientPayload.response(response.status(), response.statusMessage(),
+                    receiveClass, () -> response.body() == null ? null : new String(response.body(), StandardCharsets.UTF_8),
+                    () -> response.body() == null || response.body().length == 0 || receiveClass == Void.class ? null
+                            : RestClientPayload.decode(mapper, response.body(), receiveType, receiveClass)))
+                    .onFailure().transform(error -> error instanceof RestClientException ? error :
+                            new RestClientException("[" + endpointName + "] REST " + method + " " + url + " failed: " + error.getMessage(), error));
+        } catch (Exception error) {
+            return Uni.createFrom().failure(preparationFailure(url, error));
+        }
+    }
+
+    private RestClientException preparationFailure(String url, Exception error) {
+        return new RestClientException("[" + endpointName + "] Error preparing REST request " + method + " " + url + ": " + error.getMessage(), error);
     }
 
     // 
