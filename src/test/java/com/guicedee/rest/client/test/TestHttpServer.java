@@ -39,27 +39,22 @@ public final class TestHttpServer {
         server.requestHandler(req -> {
             String path = req.path();
             switch (path) {
-                case "/json-object" -> req.response().putHeader("Content-Type", "application/json")
-                        .end("{\"friends\":[],\"next\":null,\"detail\":{\"active\":true},\"revision\":7}");
-                case "/json-array" -> req.response().putHeader("Content-Type", "application/json")
-                        .end("[{\"active\":true},null,7]");
-                case "/json-invalid" -> req.response().putHeader("Content-Type", "application/json").end("{");
+                case "/json-object" ->
+                    req.response()
+                            .putHeader("Content-Type", "application/json")
+                            .end("{\"friends\":[],\"next\":null,\"detail\":{\"active\":true},\"revision\":7}");
+                case "/json-array" ->
+                    req.response().putHeader("Content-Type", "application/json").end("[{\"active\":true},null,7]");
+                case "/json-invalid" ->
+                    req.response().putHeader("Content-Type", "application/json").end("{");
                 case "/test" ->
-                    req.response()
-                       .putHeader("Content-Type", "text/plain")
-                       .end("hello from test server");
+                    req.response().putHeader("Content-Type", "text/plain").end("hello from test server");
                 case "/classurls/test" ->
-                    req.response()
-                       .putHeader("Content-Type", "text/plain")
-                       .end("hello from classurls");
-                default ->
-                    req.response()
-                       .setStatusCode(404)
-                       .end("Not Found: " + path);
+                    req.response().putHeader("Content-Type", "text/plain").end("hello from classurls");
+                default -> req.response().setStatusCode(404).end("Not Found: " + path);
             }
         });
-        server.listen(PORT)
-              .onComplete(ar -> latch.countDown());
+        server.listen(PORT).onComplete(ar -> latch.countDown());
 
         if (!latch.await(10, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Test HTTP server failed to start on port " + PORT);
@@ -67,7 +62,10 @@ public final class TestHttpServer {
 
         // Shutdown hook so the server stops when the JVM exits
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try { shutdown(); } catch (Exception ignored) {}
+            try {
+                shutdown();
+            } catch (Exception ignored) {
+            }
         }));
     }
 
@@ -90,5 +88,3 @@ public final class TestHttpServer {
         started.set(false);
     }
 }
-
-

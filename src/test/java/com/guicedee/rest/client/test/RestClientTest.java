@@ -11,10 +11,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class RestClientTest {
 
-    @Endpoint(url = "http://localhost:" + TestHttpServer.PORT + "/test",
+    @Endpoint(
+            url = "http://localhost:" + TestHttpServer.PORT + "/test",
             method = "GET",
-            options = @EndpointOptions(readTimeout = 5000)
-    )
+            options = @EndpointOptions(readTimeout = 5000))
     @Named("testGet")
     private RestClient<String, String> restClient;
 
@@ -28,9 +28,12 @@ public class RestClientTest {
     @Test
     public void testRestHttpCall() {
         RestClientTest instance = IGuiceContext.get(RestClientTest.class);
-        String result = instance.restClient.send()
-                .onFailure().invoke(err -> fail("REST call failed: " + err.getMessage()))
-                .await().atMost(java.time.Duration.ofSeconds(10));
+        String result = instance.restClient
+                .send()
+                .onFailure()
+                .invoke(err -> fail("REST call failed: " + err.getMessage()))
+                .await()
+                .atMost(java.time.Duration.ofSeconds(10));
         assertNotNull(result);
         assertEquals("hello from test server", result);
         System.out.println("Got: " + result);

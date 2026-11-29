@@ -23,8 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Thread-safe for concurrent access from multiple REST client instances.
  */
 @Log4j2
-public class OAuth2TokenManager
-{
+public class OAuth2TokenManager {
     private static final Map<String, CachedToken> tokenCache = new ConcurrentHashMap<>();
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final HttpClient httpClient = HttpClient.newBuilder().build();
@@ -43,34 +42,26 @@ public class OAuth2TokenManager
      * @param security     the security configuration with OAuth2 details
      * @return the access token, or {@code null} if token acquisition fails
      */
-    public static String getToken(String endpointName, EndpointSecurity security)
-    {
+    public static String getToken(String endpointName, EndpointSecurity security) {
         CachedToken cached = tokenCache.get(endpointName);
-        if (cached != null && !cached.isExpired())
-        {
+        if (cached != null && !cached.isExpired()) {
             return cached.accessToken;
         }
 
-        synchronized (OAuth2TokenManager.class)
-        {
+        synchronized (OAuth2TokenManager.class) {
             // Double-check after acquiring lock
             cached = tokenCache.get(endpointName);
-            if (cached != null && !cached.isExpired())
-            {
+            if (cached != null && !cached.isExpired()) {
                 return cached.accessToken;
             }
 
-            try
-            {
+            try {
                 CachedToken newToken = fetchToken(endpointName, security);
-                if (newToken != null)
-                {
+                if (newToken != null) {
                     tokenCache.put(endpointName, newToken);
                     return newToken.accessToken;
                 }
-            }
-            catch (Exception e)
-            {
+            } catch (Exception e) {
                 log.error("[{}] Failed to obtain OAuth2 token: {}", endpointName, e.getMessage(), e);
             }
         }
@@ -81,8 +72,7 @@ public class OAuth2TokenManager
     /**
      * Clears all cached tokens. Useful for testing or forced re-authentication.
      */
-    public static void clearCache()
-    {
+    public static void clearCache() {
         tokenCache.clear();
     }
 
@@ -91,13 +81,11 @@ public class OAuth2TokenManager
      *
      * @param endpointName the endpoint binding name
      */
-    public static void clearToken(String endpointName)
-    {
+    public static void clearToken(String endpointName) {
         tokenCache.remove(endpointName);
     }
 
-    private static CachedToken fetchToken(String endpointName, EndpointSecurity security) throws Exception
-    {
+    private static CachedToken fetchToken(String endpointName, EndpointSecurity security) throws Exception {
         security = com.guicedee.rest.client.implementations.RestClientRegistry.wrapSecurity(security, endpointName);
         String tokenUrl = security.oauth2TokenUrl();
         String clientId = security.oauth2ClientId();
@@ -105,8 +93,7 @@ public class OAuth2TokenManager
         String scopes = security.oauth2Scopes();
         String grantType = security.oauth2GrantType();
 
-        if (tokenUrl == null || tokenUrl.isEmpty())
-        {
+        if (tokenUrl == null || tokenUrl.isEmpty()) {
             log.warn("[{}] OAuth2 token URL is not configured", endpointName);
             return null;
         }
@@ -128,39 +115,36 @@ public class OAuth2TokenManager
 
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
-        if (response.statusCode() >= 200 && response.statusCode() < 300)
-        {
+        if (response.statusCode() >= 200 && response.statusCode() < 300) {
             JsonNode json = objectMapper.readTree(response.body());
-            String accessToken = json.has("access_token") ? json.get("access_token").asText() : null;
+            String accessToken =
+                    json.has("access_token") ? json.get("access_token").asText() : null;
             long expiresIn = json.has("expires_in") ? json.get("expires_in").asLong() : 3600;
 
-            if (accessToken == null || accessToken.isEmpty())
-            {
+            if (accessToken == null || accessToken.isEmpty()) {
                 log.warn("[{}] OAuth2 response did not contain access_token", endpointName);
                 return null;
             }
 
             log.debug("[{}] OAuth2 token obtained, expires in {} seconds", endpointName, expiresIn);
             return new CachedToken(accessToken, Instant.now().plusSeconds(expiresIn));
-        }
-        else
-        {
-            log.error("[{}] OAuth2 token request failed with status {}: {}", endpointName, response.statusCode(), response.body());
+        } else {
+            log.error(
+                    "[{}] OAuth2 token request failed with status {}: {}",
+                    endpointName,
+                    response.statusCode(),
+                    response.body());
             return null;
         }
     }
 
-    private static String encode(String value)
-    {
+    private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
-    private record CachedToken(String accessToken, Instant expiresAt)
-    {
-        boolean isExpired()
-        {
+    private record CachedToken(String accessToken, Instant expiresAt) {
+        boolean isExpired() {
             return Instant.now().isAfter(expiresAt.minusSeconds(EXPIRY_BUFFER_SECONDS));
         }
     }
 }
-

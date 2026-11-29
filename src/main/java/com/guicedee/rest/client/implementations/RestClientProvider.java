@@ -18,8 +18,7 @@ import java.lang.reflect.Type;
  * corresponding {@link WebClient} on first access.
  */
 @Log4j2
-public class RestClientProvider implements Provider<RestClient>
-{
+public class RestClientProvider implements Provider<RestClient> {
     private final String bindingName;
 
     /**
@@ -27,26 +26,22 @@ public class RestClientProvider implements Provider<RestClient>
      *
      * @param bindingName the endpoint name used as the Guice {@code @Named} key
      */
-    public RestClientProvider(String bindingName)
-    {
+    public RestClientProvider(String bindingName) {
         this.bindingName = bindingName;
     }
 
     @Override
     @SuppressWarnings({"unchecked", "rawtypes"})
-    public RestClient get()
-    {
+    public RestClient get() {
         Endpoint endpoint = RestClientRegistry.getEndpointDefinitions().get(bindingName);
         String baseUrl = RestClientRegistry.getEndpointBaseUrls().get(bindingName);
         Type sendType = RestClientRegistry.getEndpointSendTypes().getOrDefault(bindingName, Object.class);
         Type receiveType = RestClientRegistry.getEndpointReceiveTypes().getOrDefault(bindingName, Object.class);
         Class<?> receiveClass = RestClientRegistry.getEndpointReceiveClasses().getOrDefault(bindingName, Object.class);
 
-        if (endpoint == null || baseUrl == null)
-        {
-            throw new IllegalStateException(
-                    "No @Endpoint registered for binding name '" + bindingName + "'. " +
-                            "Ensure the field is annotated with @Endpoint and the module is on the classpath.");
+        if (endpoint == null || baseUrl == null) {
+            throw new IllegalStateException("No @Endpoint registered for binding name '" + bindingName + "'. "
+                    + "Ensure the field is annotated with @Endpoint and the module is on the classpath.");
         }
 
         Vertx vertx = VertXPreStartup.getVertx();
@@ -55,4 +50,3 @@ public class RestClientProvider implements Provider<RestClient>
         return new RestClient(webClient, endpoint, bindingName, baseUrl, sendType, receiveType, receiveClass);
     }
 }
-

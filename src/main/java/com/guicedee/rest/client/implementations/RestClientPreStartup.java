@@ -13,21 +13,17 @@ import java.util.List;
  * Follows the same lifecycle pattern as {@code VertXPreStartup} and {@code RabbitMQPreStartup}.
  */
 @Log4j2
-public class RestClientPreStartup implements IGuicePreStartup<RestClientPreStartup>
-{
+public class RestClientPreStartup implements IGuicePreStartup<RestClientPreStartup> {
 
     @Override
-    public List<Future<Boolean>> onStartup()
-    {
+    public List<Future<Boolean>> onStartup() {
         log.debug("RestClient pre-startup: scanning for @Endpoint annotations");
         RestClientRegistry.scanAndRegisterEndpoints();
         return List.of(Future.succeededFuture(true));
     }
 
     @Override
-    public Integer sortOrder()
-    {
+    public Integer sortOrder() {
         return Integer.MIN_VALUE + 100;
     }
 }
-

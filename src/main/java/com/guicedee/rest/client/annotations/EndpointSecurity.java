@@ -19,8 +19,7 @@ import java.lang.annotation.Target;
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.FIELD, ElementType.TYPE})
-public @interface EndpointSecurity
-{
+public @interface EndpointSecurity {
     /**
      * The authentication strategy to use.
      *
@@ -139,8 +138,7 @@ public @interface EndpointSecurity
     /**
      * Supported authentication strategies.
      */
-    enum SecurityType
-    {
+    enum SecurityType {
         /**
          * No authentication.
          */

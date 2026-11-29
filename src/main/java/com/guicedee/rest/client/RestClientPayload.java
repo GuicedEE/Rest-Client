@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
 
 final class RestClientPayload {
-    private RestClientPayload() { }
+    private RestClientPayload() {}
 
     static byte[] encode(ObjectMapper mapper, Object body) {
         return body instanceof byte[] bytes ? bytes : mapper.writeValueAsBytes(body);
@@ -25,7 +25,8 @@ final class RestClientPayload {
         try {
             return decode.get();
         } catch (Exception error) {
-            throw new RestClientException(status, "Deserialization failed for " + type.getSimpleName(), text.get(), error);
+            throw new RestClientException(
+                    status, "Deserialization failed for " + type.getSimpleName(), text.get(), error);
         }
     }
 }

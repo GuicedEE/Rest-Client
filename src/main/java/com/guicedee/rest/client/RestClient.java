@@ -79,9 +79,12 @@ public class RestClient<Send, Receive> {
     private final Type sendType;
     private final Type receiveType;
     private final Class<Receive> receiveClass;
+
     @Getter(AccessLevel.NONE)
     private final String method;
+
     private final HttpMethod defaultMethod;
+
     @Getter(AccessLevel.NONE)
     private final Exchange<Send, Receive> exchange;
 
@@ -95,10 +98,17 @@ public class RestClient<Send, Receive> {
     }
 
     @SuppressWarnings("unchecked")
-    public RestClient(WebClient webClient, Endpoint endpoint, String endpointName, String baseUrl,
-                      Type sendType, Type receiveType, Class<?> receiveClass) {
+    public RestClient(
+            WebClient webClient,
+            Endpoint endpoint,
+            String endpointName,
+            String baseUrl,
+            Type sendType,
+            Type receiveType,
+            Class<?> receiveClass) {
         this.webClient = webClient;
-        this.endpoint = com.guicedee.rest.client.implementations.RestClientRegistry.wrapEndpoint(endpoint, endpointName);
+        this.endpoint =
+                com.guicedee.rest.client.implementations.RestClientRegistry.wrapEndpoint(endpoint, endpointName);
         this.endpointName = endpointName;
         this.baseUrl = baseUrl;
         this.sendType = sendType;
@@ -109,9 +119,16 @@ public class RestClient<Send, Receive> {
         this.exchange = this::sendVertx;
     }
 
-    private RestClient(RestClientTransport transport, ObjectMapper mapper, String endpointName, String url,
-                       String method, Type sendType, Type receiveType, Class<Receive> receiveClass,
-                       RestClientTransport.Options options) {
+    private RestClient(
+            RestClientTransport transport,
+            ObjectMapper mapper,
+            String endpointName,
+            String url,
+            String method,
+            Type sendType,
+            Type receiveType,
+            Class<Receive> receiveClass,
+            RestClientTransport.Options options) {
         this.webClient = null;
         this.endpoint = null;
         this.endpointName = Objects.requireNonNull(endpointName);
@@ -125,27 +142,38 @@ public class RestClient<Send, Receive> {
         Objects.requireNonNull(mapper);
         Objects.requireNonNull(options);
         String typeName = receiveClass.getName();
-        if (receiveClass == Object.class || typeName.equals("io.vertx.core.buffer.Buffer")
-                || typeName.equals("io.vertx.core.json.JsonObject") || typeName.equals("io.vertx.core.json.JsonArray")) {
+        if (receiveClass == Object.class
+                || typeName.equals("io.vertx.core.buffer.Buffer")
+                || typeName.equals("io.vertx.core.json.JsonObject")
+                || typeName.equals("io.vertx.core.json.JsonArray")) {
             throw new IllegalArgumentException("Transport client requires a portable response type: " + typeName);
         }
-        this.exchange = (body, headers, query, path) -> sendThrough(transport, mapper, options, body, headers, query, path);
+        this.exchange =
+                (body, headers, query, path) -> sendThrough(transport, mapper, options, body, headers, query, path);
     }
 
     /** Creates a client with an explicit mapper and transport. Authentication can be supplied in request headers. */
-    public static <S, R> RestClient<S, R> usingTransport(RestClientTransport transport, ObjectMapper mapper,
-            String endpointName, String url, String method, Type sendType, Type receiveType,
-            Class<R> receiveClass, RestClientTransport.Options options) {
-        return new RestClient<>(transport, mapper, endpointName, url, method, sendType, receiveType, receiveClass, options);
+    public static <S, R> RestClient<S, R> usingTransport(
+            RestClientTransport transport,
+            ObjectMapper mapper,
+            String endpointName,
+            String url,
+            String method,
+            Type sendType,
+            Type receiveType,
+            Class<R> receiveClass,
+            RestClientTransport.Options options) {
+        return new RestClient<>(
+                transport, mapper, endpointName, url, method, sendType, receiveType, receiveClass, options);
     }
 
     public HttpMethod getDefaultMethod() {
         return defaultMethod == null ? HttpMethod.valueOf(method) : defaultMethod;
     }
 
-    // 
+    //
     // Public API
-    // 
+    //
 
     /**
      * Begins building a request with path parameters.
@@ -205,7 +233,8 @@ public class RestClient<Send, Receive> {
      * @param pathParams path parameter values keyed by placeholder name (without braces)
      * @return a {@code Uni<Receive>} with the deserialized response body
      */
-    public Uni<Receive> send(Send body, Map<String, String> pathParams, Map<String, String> headers, Map<String, String> queryParams) {
+    public Uni<Receive> send(
+            Send body, Map<String, String> pathParams, Map<String, String> headers, Map<String, String> queryParams) {
         return doSend(body, headers, queryParams, pathParams);
     }
 
@@ -294,18 +323,18 @@ public class RestClient<Send, Receive> {
         }
     }
 
-    // 
+    //
     // Internal — single execution path
-    // 
+    //
 
-    private Uni<Receive> doSend(Send body, Map<String, String> headers, Map<String, String> queryParams,
-                               Map<String, String> pathParams) {
+    private Uni<Receive> doSend(
+            Send body, Map<String, String> headers, Map<String, String> queryParams, Map<String, String> pathParams) {
         return Uni.createFrom().deferred(() -> exchange.send(body, headers, queryParams, pathParams));
     }
 
     @SuppressWarnings("unchecked")
-    private Uni<Receive> sendVertx(Send body, Map<String, String> headers, Map<String, String> queryParams,
-                                   Map<String, String> pathParams) {
+    private Uni<Receive> sendVertx(
+            Send body, Map<String, String> headers, Map<String, String> queryParams, Map<String, String> pathParams) {
         String resolvedUrl = resolvePathParams(baseUrl, pathParams);
         AtomicReference<Span> spanRef = new AtomicReference<>();
         try {
@@ -371,45 +400,84 @@ public class RestClient<Send, Receive> {
                 vertxFuture = request.send();
             }
 
-            return GuicedTelemetry.finish(span, Uni.createFrom().completionStage(vertxFuture.toCompletionStage())
-                    .map(resp -> {
-                        int status = resp.statusCode();
-                        span.setAttribute("http.response.status_code", status);
-                        Buffer response = resp.body();
-                        return RestClientPayload.response(status, resp.statusMessage(), receiveClass,
-                                () -> response == null ? null : response.toString(), () -> {
-                                    if (response == null || response.length() == 0) return null;
-                                    if (receiveClass == String.class) return (Receive) response.toString();
-                                    if (receiveClass == byte[].class) return (Receive) response.getBytes();
-                                    if (receiveClass == io.vertx.core.json.JsonObject.class) return (Receive) response.toJsonObject();
-                                    if (receiveClass == io.vertx.core.json.JsonArray.class) return (Receive) response.toJsonArray();
-                                    if (receiveClass == Void.class || receiveClass == Object.class) return (Receive) response;
-                                    return RestClientPayload.decode(objectMapper, response.getBytes(), receiveType, receiveClass);
-                                });
-                    })
-                    .onFailure().transform(err -> {
-                        if (err instanceof RestClientException rce) {
-                            VertxLog.INSTANCE.warn("[{}] REST {} {} returned {}", endpointName, defaultMethod, resolvedUrl, rce.getStatusCode());
-                            return rce;
-                        }
-                        VertxLog.INSTANCE.error("[{}] REST {} {} failed: {}", endpointName, defaultMethod, resolvedUrl, err.getMessage(), err);
-                        return new RestClientException("[" + endpointName + "] REST " + defaultMethod + " " + resolvedUrl + " failed: " + err.getMessage(), err);
-                    }));
+            return GuicedTelemetry.finish(
+                    span,
+                    Uni.createFrom()
+                            .completionStage(vertxFuture.toCompletionStage())
+                            .map(resp -> {
+                                int status = resp.statusCode();
+                                span.setAttribute("http.response.status_code", status);
+                                Buffer response = resp.body();
+                                return RestClientPayload.response(
+                                        status,
+                                        resp.statusMessage(),
+                                        receiveClass,
+                                        () -> response == null ? null : response.toString(),
+                                        () -> {
+                                            if (response == null || response.length() == 0) return null;
+                                            if (receiveClass == String.class) return (Receive) response.toString();
+                                            if (receiveClass == byte[].class) return (Receive) response.getBytes();
+                                            if (receiveClass == io.vertx.core.json.JsonObject.class)
+                                                return (Receive) response.toJsonObject();
+                                            if (receiveClass == io.vertx.core.json.JsonArray.class)
+                                                return (Receive) response.toJsonArray();
+                                            if (receiveClass == Void.class || receiveClass == Object.class)
+                                                return (Receive) response;
+                                            return RestClientPayload.decode(
+                                                    objectMapper, response.getBytes(), receiveType, receiveClass);
+                                        });
+                            })
+                            .onFailure()
+                            .transform(err -> {
+                                if (err instanceof RestClientException rce) {
+                                    VertxLog.INSTANCE.warn(
+                                            "[{}] REST {} {} returned {}",
+                                            endpointName,
+                                            defaultMethod,
+                                            resolvedUrl,
+                                            rce.getStatusCode());
+                                    return rce;
+                                }
+                                VertxLog.INSTANCE.error(
+                                        "[{}] REST {} {} failed: {}",
+                                        endpointName,
+                                        defaultMethod,
+                                        resolvedUrl,
+                                        err.getMessage(),
+                                        err);
+                                return new RestClientException(
+                                        "[" + endpointName + "] REST " + defaultMethod + " " + resolvedUrl + " failed: "
+                                                + err.getMessage(),
+                                        err);
+                            }));
         } catch (Exception e) {
             GuicedTelemetry.end(spanRef.get(), e);
-            VertxLog.INSTANCE.error("[{}] Error preparing REST request {} {}: {}", endpointName, method, resolvedUrl, e.getMessage(), e);
+            VertxLog.INSTANCE.error(
+                    "[{}] Error preparing REST request {} {}: {}",
+                    endpointName,
+                    method,
+                    resolvedUrl,
+                    e.getMessage(),
+                    e);
             return Uni.createFrom().failure(preparationFailure(resolvedUrl, e));
         }
     }
 
-    private Uni<Receive> sendThrough(RestClientTransport transport, ObjectMapper mapper, RestClientTransport.Options options,
-                                     Send body, Map<String, String> headers, Map<String, String> query, Map<String, String> path) {
+    private Uni<Receive> sendThrough(
+            RestClientTransport transport,
+            ObjectMapper mapper,
+            RestClientTransport.Options options,
+            Send body,
+            Map<String, String> headers,
+            Map<String, String> query,
+            Map<String, String> path) {
         String url = resolvePathParams(baseUrl, path);
         try {
             var target = RestClientTarget.parse(url, options.forceTls());
             var queryParameters = new ArrayList<RestClientTransport.Parameter>();
             target.forEachQuery((name, value) -> queryParameters.add(new RestClientTransport.Parameter(name, value)));
-            if (query != null) query.forEach((name, value) -> queryParameters.add(new RestClientTransport.Parameter(name, value)));
+            if (query != null)
+                query.forEach((name, value) -> queryParameters.add(new RestClientTransport.Parameter(name, value)));
             Map<String, String> requestHeaders = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             if (!options.accept().isEmpty()) requestHeaders.put("Accept", options.accept());
             if (!options.contentType().isEmpty()) requestHeaders.put("Content-Type", options.contentType());
@@ -418,28 +486,49 @@ public class RestClient<Send, Receive> {
             if (body != null) {
                 payload = RestClientPayload.encode(mapper, body);
                 String contentType = body instanceof byte[] ? "application/octet-stream" : "application/json";
-                requestHeaders.put("Content-Type", options.contentType().isEmpty() ? contentType : options.contentType());
+                requestHeaders.put(
+                        "Content-Type", options.contentType().isEmpty() ? contentType : options.contentType());
             }
-            var request = new RestClientTransport.Request(method, target.host(), target.port(), target.tls(), target.path(),
-                    List.copyOf(queryParameters), Map.copyOf(requestHeaders), payload, options.timeoutMillis());
-            return RestClientRedirects.exchange(transport, request, options).map(response -> RestClientPayload.response(response.status(), response.statusMessage(),
-                    receiveClass, () -> response.body() == null ? null : new String(response.body(), StandardCharsets.UTF_8),
-                    () -> response.body() == null || response.body().length == 0 || receiveClass == Void.class ? null
-                            : RestClientPayload.decode(mapper, response.body(), receiveType, receiveClass)))
-                    .onFailure().transform(error -> error instanceof RestClientException ? error :
-                            new RestClientException("[" + endpointName + "] REST " + method + " " + url + " failed: " + error.getMessage(), error));
+            var request = new RestClientTransport.Request(
+                    method,
+                    target.host(),
+                    target.port(),
+                    target.tls(),
+                    target.path(),
+                    List.copyOf(queryParameters),
+                    Map.copyOf(requestHeaders),
+                    payload,
+                    options.timeoutMillis());
+            return RestClientRedirects.exchange(transport, request, options)
+                    .map(response -> RestClientPayload.response(
+                            response.status(),
+                            response.statusMessage(),
+                            receiveClass,
+                            () -> response.body() == null ? null : new String(response.body(), StandardCharsets.UTF_8),
+                            () -> response.body() == null || response.body().length == 0 || receiveClass == Void.class
+                                    ? null
+                                    : RestClientPayload.decode(mapper, response.body(), receiveType, receiveClass)))
+                    .onFailure()
+                    .transform(error -> error instanceof RestClientException
+                            ? error
+                            : new RestClientException(
+                                    "[" + endpointName + "] REST " + method + " " + url + " failed: "
+                                            + error.getMessage(),
+                                    error));
         } catch (Exception error) {
             return Uni.createFrom().failure(preparationFailure(url, error));
         }
     }
 
     private RestClientException preparationFailure(String url, Exception error) {
-        return new RestClientException("[" + endpointName + "] Error preparing REST request " + method + " " + url + ": " + error.getMessage(), error);
+        return new RestClientException(
+                "[" + endpointName + "] Error preparing REST request " + method + " " + url + ": " + error.getMessage(),
+                error);
     }
 
-    // 
+    //
     // Authentication
-    // 
+    //
 
     private void applyAuthentication(HttpRequest<?> request) {
         EndpointSecurity security = endpoint.security();
@@ -468,13 +557,15 @@ public class RestClient<Send, Receive> {
                 // mTLS is configured at WebClientOptions level (client cert on the SSL context),
                 // no per-request header needed
             }
-            default -> { /* None */ }
+            default -> {
+                /* None */
+            }
         }
     }
 
-    // 
+    //
     // Helpers
-    // 
+    //
 
     /**
      * Replaces {@code {paramName}} placeholders in the URL with URL-encoded values.
@@ -493,8 +584,8 @@ public class RestClient<Send, Receive> {
 
         String resolved = url;
         for (var entry : pathParams.entrySet()) {
-            String encoded = URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8)
-                    .replace("+", "%20");
+            String encoded =
+                    URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8).replace("+", "%20");
             resolved = resolved.replace("{" + entry.getKey() + "}", encoded);
         }
 
@@ -504,8 +595,7 @@ public class RestClient<Send, Receive> {
             int closeBrace = resolved.indexOf('}', openBrace);
             if (closeBrace > openBrace) {
                 String missing = resolved.substring(openBrace + 1, closeBrace);
-                throw new IllegalArgumentException(
-                        "Unresolved path parameter '{" + missing + "}' in URL: " + url);
+                throw new IllegalArgumentException("Unresolved path parameter '{" + missing + "}' in URL: " + url);
             }
         }
 

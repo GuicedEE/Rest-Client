@@ -11,10 +11,7 @@ import org.junit.jupiter.api.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class RestClientInheritedEndpointPropertiesTest {
-    @Endpoint(url = "/test",
-            method = "GET",
-            options = @EndpointOptions(readTimeout = 5000)
-    )
+    @Endpoint(url = "/test", method = "GET", options = @EndpointOptions(readTimeout = 5000))
     @Named("testGetInheritedEndpointConfigs")
     private RestClient<String, String> restClient;
 
@@ -27,13 +24,16 @@ public class RestClientInheritedEndpointPropertiesTest {
 
     @Test
     public void testRestHttpCall() {
-        //this url should be the package (or closest package-info) url concatenated with /test
-        RestClientInheritedEndpointPropertiesTest instance = IGuiceContext.get(RestClientInheritedEndpointPropertiesTest.class);
-        String result = instance.restClient.send("Hello")
-                .onFailure().invoke(err -> fail("REST call failed: " + err.getMessage()))
-                .await().atMost(java.time.Duration.ofSeconds(10));
+        // this url should be the package (or closest package-info) url concatenated with /test
+        RestClientInheritedEndpointPropertiesTest instance =
+                IGuiceContext.get(RestClientInheritedEndpointPropertiesTest.class);
+        String result = instance.restClient
+                .send("Hello")
+                .onFailure()
+                .invoke(err -> fail("REST call failed: " + err.getMessage()))
+                .await()
+                .atMost(java.time.Duration.ofSeconds(10));
         assertNotNull(result);
         System.out.println("Got: " + result);
     }
-
 }

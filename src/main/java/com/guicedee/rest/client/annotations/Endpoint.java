@@ -27,8 +27,7 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  */
 @Retention(RUNTIME)
 @Target({PACKAGE, METHOD, FIELD, PARAMETER, TYPE})
-public @interface Endpoint
-{
+public @interface Endpoint {
     /**
      * The base URL for the endpoint (e.g. {@code "https://api.example.com"}).
      * Supports environment variable placeholders: {@code "${API_BASE_URL}"}.
@@ -59,8 +58,7 @@ public @interface Endpoint
     /**
      * The HTTP protocol version for endpoint connections.
      */
-    enum Protocol
-    {
+    enum Protocol {
         HTTP,
         HTTP2
     }

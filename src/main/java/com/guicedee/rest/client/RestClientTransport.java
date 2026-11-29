@@ -12,17 +12,28 @@ import java.util.Map;
 public interface RestClientTransport {
     Uni<Response> exchange(Request request);
 
-    record Parameter(String name, String value) { }
+    record Parameter(String name, String value) {}
 
     /** The transport owns deadlines, TLS verification and cancellation of its resources. */
-    record Request(String method, String host, int port, boolean tls, String path,
-                   List<Parameter> query, Map<String, String> headers, byte[] body, int timeoutMillis) {
+    record Request(
+            String method,
+            String host,
+            int port,
+            boolean tls,
+            String path,
+            List<Parameter> query,
+            Map<String, String> headers,
+            byte[] body,
+            int timeoutMillis) {
         /** Returns the origin-form request target with any additional query parameters encoded. */
         public String requestTarget() {
             var target = new StringBuilder(path.isEmpty() ? "/" : path);
             char separator = path.indexOf('?') >= 0 ? '&' : '?';
             for (Parameter parameter : query) {
-                target.append(separator).append(encode(parameter.name())).append('=').append(encode(parameter.value()));
+                target.append(separator)
+                        .append(encode(parameter.name()))
+                        .append('=')
+                        .append(encode(parameter.value()));
                 separator = '&';
             }
             return target.toString();
@@ -45,8 +56,13 @@ public interface RestClientTransport {
      * A zero redirect limit selects the Vert.x default of 16 when redirects are enabled.
      * Forced TLS applies to the initial request. Each redirect uses its destination scheme.
      */
-    record Options(int timeoutMillis, String accept, String contentType, boolean forceTls,
-                   boolean followRedirects, int maxRedirects) {
+    record Options(
+            int timeoutMillis,
+            String accept,
+            String contentType,
+            boolean forceTls,
+            boolean followRedirects,
+            int maxRedirects) {
         public Options(int timeoutMillis, String accept, String contentType) {
             this(timeoutMillis, accept, contentType, false, true, 0);
         }

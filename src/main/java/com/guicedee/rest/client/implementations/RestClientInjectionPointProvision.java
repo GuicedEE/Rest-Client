@@ -12,5 +12,4 @@ public class RestClientInjectionPointProvision implements InjectionPointProvider
     public Class<? extends Annotation> injectionPoint(AnnotatedElement member) {
         return Endpoint.class;
     }
-
 }

@@ -14,7 +14,7 @@ import java.util.TreeMap;
 final class RestClientRedirects {
     private static final int DEFAULT_MAX_REDIRECTS = 16;
 
-    private RestClientRedirects() { }
+    private RestClientRedirects() {}
 
     static Uni<Response> exchange(RestClientTransport transport, Request request, Options options) {
         int limit = options.maxRedirects() == 0 ? DEFAULT_MAX_REDIRECTS : options.maxRedirects();
@@ -62,12 +62,15 @@ final class RestClientRedirects {
         String path = target.getRawPath();
         if (path.isEmpty()) path = "/";
         if (target.getRawQuery() != null) path += "?" + target.getRawQuery();
-        return new Request(method, host, port, tls, path, List.of(), Map.copyOf(headers), null, request.timeoutMillis());
+        return new Request(
+                method, host, port, tls, path, List.of(), Map.copyOf(headers), null, request.timeoutMillis());
     }
 
     private static URI resolve(URI current, URI origin, URI reference) {
         // URI.resolve replaces the last path segment for a query-only reference.
-        if (reference.getScheme() == null && reference.getRawAuthority() == null && reference.getRawPath().isEmpty()) {
+        if (reference.getScheme() == null
+                && reference.getRawAuthority() == null
+                && reference.getRawPath().isEmpty()) {
             String query = reference.getRawQuery() == null ? current.getRawQuery() : reference.getRawQuery();
             return URI.create(origin + current.getRawPath() + (query == null ? "" : "?" + query));
         }

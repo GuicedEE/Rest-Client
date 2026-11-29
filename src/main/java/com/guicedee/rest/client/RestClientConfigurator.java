@@ -24,8 +24,7 @@ import io.vertx.ext.web.client.WebClientOptions;
  * }</pre>
  */
 @FunctionalInterface
-public interface RestClientConfigurator
-{
+public interface RestClientConfigurator {
     /**
      * Applies additional configuration to the web client options for the given endpoint.
      *
@@ -36,4 +35,3 @@ public interface RestClientConfigurator
      */
     WebClientOptions configure(String endpointName, Endpoint endpoint, WebClientOptions options);
 }
-
