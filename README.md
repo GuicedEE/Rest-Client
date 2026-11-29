@@ -1,4 +1,4 @@
-# GuicedEE REST Client
+# Guiced REST Client
 
 [![Build](https://github.com/GuicedEE/Rest-Client/actions/workflows/build.yml/badge.svg)](https://github.com/GuicedEE/Rest-Client/actions/workflows/build.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/guiced.net/rest-client)](https://github.com/GuicedEE/Rest-Client)
@@ -8,7 +8,7 @@
 ![Guice 7](https://img.shields.io/badge/Guice-7%2B-green)
 ![Vert.X 5](https://img.shields.io/badge/Vert.x-5%2B-green)
 
-Annotation-driven **REST client** for [GuicedEE](https://github.com/GuicedEE) applications using the **Vert.x 5 WebClient**.
+Annotation-driven **REST client** for [Guiced](https://github.com/GuicedEE) applications using the **Vert.x 5 WebClient**.
 Declare an `@Endpoint` on any `RestClient<Send, Receive>` field, add `@Named`, and inject — URL, HTTP method, authentication, timeouts, and connection options are all driven from the annotation. Every call returns a `Uni<Receive>` for fully reactive composition.
 
 Built on [Vert.x Web Client](https://vertx.io/docs/vertx-web-client/java/) · [Google Guice](https://github.com/google/guice) · [Mutiny](https://smallrye.io/smallrye-mutiny/) · [Jackson](https://github.com/FasterXML/jackson) · JPMS module `com.guicedee.rest.client` · Java 25+
@@ -64,7 +64,7 @@ public class UserService {
 }
 ```
 
-**Step 2** — Bootstrap GuicedEE (endpoints are discovered and bound automatically):
+**Step 2** — Bootstrap Guiced (endpoints are discovered and bound automatically):
 
 ```java
 IGuiceContext.registerModuleForScanning.add("my.app");
@@ -570,7 +570,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     com_guicedee_rest_client["com.guicedee.rest.client"]
-    com_guicedee_rest_client --> com_guicedee_client["com.guicedee.client<br/>GuicedEE SPI contracts, Environment"]
+    com_guicedee_rest_client --> com_guicedee_client["com.guicedee.client<br/>Guiced SPI contracts, Environment"]
     com_guicedee_rest_client --> com_guicedee_vertx["com.guicedee.vertx<br/>Vert.x lifecycle, VertXPreStartup"]
     com_guicedee_rest_client --> com_guicedee_jsonrepresentation["com.guicedee.jsonrepresentation<br/>DefaultObjectMapper binding"]
     com_guicedee_rest_client --> io_vertx_web_client["io.vertx.web.client<br/>Vert.x WebClient"]

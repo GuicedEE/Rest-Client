@@ -1,4 +1,4 @@
-name: GuicedEE Rest Client
+name: Guiced Rest Client
 on:
   workflow_dispatch:
     inputs:
