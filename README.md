@@ -26,7 +26,7 @@ Built on [Vert.x Web Client](https://vertx.io/docs/vertx-web-client/java/) · [G
 <summary>Gradle (Kotlin DSL)</summary>
 
 ```kotlin
-implementation("guiced.net:rest-client:2.6.0")
+implementation("guiced.net:rest-client:2.7.0-SNAPSHOT")
 ```
 </details>
 
