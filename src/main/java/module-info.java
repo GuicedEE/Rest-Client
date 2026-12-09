@@ -40,6 +40,8 @@ module com.guicedee.rest.client {
 
     provides IGuiceModule with
             RestClientBinder;
+    provides com.guicedee.client.services.lifecycle.IGuicePreDestroy with
+            com.guicedee.rest.client.implementations.RestClientPreDestroy;
     provides IGuicePreStartup with
             RestClientPreStartup;
     provides InjectionPointProvider with

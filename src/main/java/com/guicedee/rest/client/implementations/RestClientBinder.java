@@ -34,6 +34,19 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RestClientBinder extends AbstractModule implements IGuiceModule<RestClientBinder> {
     private static final Map<String, WebClient> webClientCache = new ConcurrentHashMap<>();
 
+    /** Closes and forgets the cached clients; they are bound to the Vert.x instance of the destroyed context. */
+    static void closeWebClients() {
+        var clients = new java.util.ArrayList<>(webClientCache.values());
+        webClientCache.clear();
+        for (WebClient client : clients) {
+            try {
+                client.close();
+            } catch (RuntimeException failure) {
+                log.debug("WebClient close failed: {}", failure.getMessage());
+            }
+        }
+    }
+
     @Override
     protected void configure() {
         try {
