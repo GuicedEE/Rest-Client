@@ -15,6 +15,9 @@ module com.guicedee.rest.client {
     requires com.guicedee.telemetry;
     requires java.net.http;
     requires io.vertx.web.client;
+    // web.client reads io.vertx.auth.common only through its static requires of oauth2; resolve it so
+    // Bearer, Basic and OAuth2 request authentication links instead of failing with IllegalAccessError
+    requires io.vertx.auth.oauth2;
     requires io.vertx.core;
     requires transitive com.guicedee.jsonrepresentation;
     requires transitive tools.jackson.databind;
