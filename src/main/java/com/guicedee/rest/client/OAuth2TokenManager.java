@@ -88,21 +88,17 @@ public class OAuth2TokenManager {
     private static CachedToken fetchToken(String endpointName, EndpointSecurity security) throws Exception {
         security = com.guicedee.rest.client.implementations.RestClientRegistry.wrapSecurity(security, endpointName);
         String tokenUrl = security.oauth2TokenUrl();
-        String clientId = security.oauth2ClientId();
-        String clientSecret = security.oauth2ClientSecret();
-        String scopes = security.oauth2Scopes();
-        String grantType = security.oauth2GrantType();
-
         if (tokenUrl == null || tokenUrl.isEmpty()) {
             log.warn("[{}] OAuth2 token URL is not configured", endpointName);
             return null;
         }
 
+        String grantType = security.oauth2GrantType();
         StringJoiner formBody = new StringJoiner("&");
         formBody.add("grant_type=" + encode(grantType));
-        if (clientId != null && !clientId.isEmpty()) formBody.add("client_id=" + encode(clientId));
-        if (clientSecret != null && !clientSecret.isEmpty()) formBody.add("client_secret=" + encode(clientSecret));
-        if (scopes != null && !scopes.isEmpty()) formBody.add("scope=" + encode(scopes));
+        addFormParameter(formBody, "client_id", security.oauth2ClientId());
+        addFormParameter(formBody, "client_secret", security.oauth2ClientSecret());
+        addFormParameter(formBody, "scope", security.oauth2Scopes());
 
         log.debug("[{}] Requesting OAuth2 token from {} (grant_type={})", endpointName, tokenUrl, grantType);
 
@@ -115,26 +111,30 @@ public class OAuth2TokenManager {
 
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
-        if (response.statusCode() >= 200 && response.statusCode() < 300) {
-            JsonNode json = objectMapper.readTree(response.body());
-            String accessToken =
-                    json.has("access_token") ? json.get("access_token").asText() : null;
-            long expiresIn = json.has("expires_in") ? json.get("expires_in").asLong() : 3600;
-
-            if (accessToken == null || accessToken.isEmpty()) {
-                log.warn("[{}] OAuth2 response did not contain access_token", endpointName);
-                return null;
-            }
-
-            log.debug("[{}] OAuth2 token obtained, expires in {} seconds", endpointName, expiresIn);
-            return new CachedToken(accessToken, Instant.now().plusSeconds(expiresIn));
-        } else {
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
             log.error(
                     "[{}] OAuth2 token request failed with status {}: {}",
                     endpointName,
                     response.statusCode(),
                     response.body());
             return null;
+        }
+
+        JsonNode json = objectMapper.readTree(response.body());
+        String accessToken = json.has("access_token") ? json.get("access_token").asText() : null;
+        if (accessToken == null || accessToken.isEmpty()) {
+            log.warn("[{}] OAuth2 response did not contain access_token", endpointName);
+            return null;
+        }
+
+        long expiresIn = json.has("expires_in") ? json.get("expires_in").asLong() : 3600;
+        log.debug("[{}] OAuth2 token obtained, expires in {} seconds", endpointName, expiresIn);
+        return new CachedToken(accessToken, Instant.now().plusSeconds(expiresIn));
+    }
+
+    private static void addFormParameter(StringJoiner form, String name, String value) {
+        if (value != null && !value.isEmpty()) {
+            form.add(name + "=" + encode(value));
         }
     }
 

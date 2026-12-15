@@ -47,6 +47,9 @@ public final class TestHttpServer {
                     req.response().putHeader("Content-Type", "application/json").end("[{\"active\":true},null,7]");
                 case "/json-invalid" ->
                     req.response().putHeader("Content-Type", "application/json").end("{");
+                case "/echo" -> req.body().onSuccess(body -> req.response().end(
+                        req.getHeader("Content-Type") + "|" + String.join(",", req.params().getAll("source"))
+                                + "|" + body));
                 case "/test" ->
                     req.response().putHeader("Content-Type", "text/plain").end("hello from test server");
                 case "/classurls/test" ->

@@ -15,8 +15,15 @@ record RestClientTarget(URI uri, String host, int port, boolean tls, String path
             if (queryStart >= 0) path = path.substring(0, queryStart);
         }
         boolean tls = "https".equalsIgnoreCase(uri.getScheme()) || forceTls;
+        return new RestClientTarget(uri, host, portOrDefault(uri, tls), tls, path);
+    }
+
+    static int portOrDefault(URI uri, boolean tls) {
         int port = uri.getPort();
-        return new RestClientTarget(uri, host, port == -1 ? (tls ? 443 : 80) : port, tls, path);
+        if (port != -1) {
+            return port;
+        }
+        return tls ? 443 : 80;
     }
 
     void forEachQuery(BiConsumer<String, String> consumer) {

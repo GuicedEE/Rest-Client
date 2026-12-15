@@ -50,7 +50,7 @@ final class RestClientRedirects {
         if (host == null || target.getRawUserInfo() != null || target.getPort() > 65535) {
             throw new IllegalArgumentException("Invalid HTTP redirect authority");
         }
-        int port = target.getPort() == -1 ? (tls ? 443 : 80) : target.getPort();
+        int port = RestClientTarget.portOrDefault(target, tls);
         boolean sameOrigin = request.tls() == tls && request.host().equalsIgnoreCase(host) && request.port() == port;
         Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         headers.putAll(request.headers());

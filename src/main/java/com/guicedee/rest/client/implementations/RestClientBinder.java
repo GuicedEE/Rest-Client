@@ -51,8 +51,8 @@ public class RestClientBinder extends AbstractModule implements IGuiceModule<Res
     protected void configure() {
         try {
             RestClientRegistry.scanAndRegisterEndpoints();
-        } catch (Throwable t) {
-            log.warn("RestClientRegistry.scanAndRegisterEndpoints() failed: {}", t.getMessage());
+        } catch (RuntimeException failure) {
+            log.warn("RestClientRegistry.scanAndRegisterEndpoints() failed", failure);
         }
 
         for (var entry : RestClientRegistry.getEndpointDefinitions().entrySet()) {
@@ -132,24 +132,7 @@ public class RestClientBinder extends AbstractModule implements IGuiceModule<Res
         options.setUserAgent(opts.userAgent());
         options.setPipelining(opts.pipelining());
 
-        // Mutual TLS — configure client certificate
-        EndpointSecurity security = endpoint.security();
-        if (security.value() == EndpointSecurity.SecurityType.MutualTLS) {
-            String certPath = security.clientCertPath();
-            String certPassword = security.clientCertPassword();
-            String certType = security.clientCertType();
-
-            if (certPath != null && !certPath.isEmpty()) {
-                options.setSsl(true);
-                if ("JKS".equalsIgnoreCase(certType)) {
-                    options.setKeyCertOptions(
-                            new JksOptions().setPath(certPath).setPassword(certPassword != null ? certPassword : ""));
-                } else {
-                    options.setKeyCertOptions(
-                            new PfxOptions().setPath(certPath).setPassword(certPassword != null ? certPassword : ""));
-                }
-            }
-        }
+        configureClientCertificate(options, endpoint.security());
 
         for (RestClientConfigurator configurator : ServiceLoader.load(RestClientConfigurator.class)) {
             options = configurator.configure(endpointName, endpoint, options);
@@ -157,4 +140,22 @@ public class RestClientBinder extends AbstractModule implements IGuiceModule<Res
 
         return options;
     }
+    private static void configureClientCertificate(WebClientOptions options, EndpointSecurity security) {
+        if (security.value() != EndpointSecurity.SecurityType.MutualTLS) {
+            return;
+        }
+        String certPath = security.clientCertPath();
+        if (certPath == null || certPath.isEmpty()) {
+            return;
+        }
+        String certPassword = security.clientCertPassword();
+        String password = certPassword != null ? certPassword : "";
+        options.setSsl(true);
+        if ("JKS".equalsIgnoreCase(security.clientCertType())) {
+            options.setKeyCertOptions(new JksOptions().setPath(certPath).setPassword(password));
+        } else {
+            options.setKeyCertOptions(new PfxOptions().setPath(certPath).setPassword(password));
+        }
+    }
+
 }

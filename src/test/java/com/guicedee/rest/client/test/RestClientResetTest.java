@@ -45,8 +45,8 @@ public class RestClientResetTest {
                         @EndpointSecurity(
                                 value = EndpointSecurity.SecurityType.OAuth2,
                                 oauth2TokenUrl = "http://127.0.0.1:1/token",
-                                oauth2ClientId = "reset",
-                                oauth2ClientSecret = "reset"),
+                                oauth2ClientId = "reset app",
+                                oauth2ClientSecret = "local&fixture"),
                 options = @EndpointOptions(readTimeout = 5000))
         @Named("resetWho")
         public RestClient<String, String> who;
@@ -63,18 +63,20 @@ public class RestClientResetTest {
         final String name;
         final AtomicInteger tokens = new AtomicInteger();
         final AtomicInteger hangs = new AtomicInteger();
+        final CompletableFuture<String> tokenForm = new CompletableFuture<>();
 
         Remote(String name) throws Exception {
             this.name = name;
             server = vertx.createHttpServer()
                     .requestHandler(request -> {
                         switch (request.path()) {
-                            case "/token" -> {
+                            case "/token" -> request.body().onSuccess(body -> {
+                                tokenForm.complete(body.toString());
                                 tokens.incrementAndGet();
                                 request.response()
                                         .putHeader("Content-Type", "application/json")
                                         .end("{\"access_token\":\"token-" + name + "\",\"expires_in\":3600}");
-                            }
+                            });
                             case "/who" ->
                                 request.response()
                                         .putHeader("Content-Type", "text/plain")
@@ -143,6 +145,9 @@ public class RestClientResetTest {
             set("REST_CLIENT_URL_resetHang", a.url("/hang"));
             set("REST_CLIENT_OAUTH2_TOKEN_URL_resetWho", a.url("/token"));
             var clientsA = start();
+            assertEquals("A:Bearer token-A", call(clientsA.who));
+            assertEquals("grant_type=client_credentials&client_id=reset+app&client_secret=local%26fixture",
+                    a.tokenForm.get(10, TimeUnit.SECONDS));
             assertEquals("A:Bearer token-A", call(clientsA.who));
             assertEquals(1, a.tokens.get());
             assertTrue(RestClientRegistry.getEndpointDefinitions().containsKey("resetWho"));

@@ -28,6 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Log4j2
 public class RestClientRegistry {
+    private static final String REGISTRY_PREFIX = "registry:";
+
     @Getter
     private static final Map<String, Endpoint> endpointDefinitions = new ConcurrentHashMap<>();
 
@@ -64,62 +66,10 @@ public class RestClientRegistry {
         int count = 0;
         for (var classInfo : classesWithFieldAnnotation) {
             try {
-                Class<?> clazz = classInfo;
-                for (Field field : clazz.getDeclaredFields()) {
-                    if (Modifier.isStatic(field.getModifiers()) || Modifier.isFinal(field.getModifiers())) continue;
-                    if (!RestClient.class.isAssignableFrom(field.getType())) continue;
-
-                    Endpoint endpointAnnotation = field.getAnnotation(Endpoint.class);
-                    if (endpointAnnotation == null) continue;
-
-                    String bindingName = resolveBindingName(field);
-                    if (endpointDefinitions.containsKey(bindingName)) {
-                        log.debug(
-                                "Endpoint '{}' already registered, skipping duplicate on {}.{}",
-                                bindingName,
-                                clazz.getName(),
-                                field.getName());
-                        continue;
+                for (Field field : classInfo.getDeclaredFields()) {
+                    if (registerEndpoint(field)) {
+                        count++;
                     }
-
-                    Endpoint wrapped = wrapEndpoint(endpointAnnotation, bindingName);
-                    String resolvedUrl = resolveConfiguredUrl(wrapped.url());
-
-                    // If the URL is relative (starts with /), look for a package-level @Endpoint
-                    // on the closest enclosing package-info.java and prepend its base URL
-                    if (resolvedUrl.startsWith("/")) {
-                        String packageBaseUrl = resolvePackageBaseUrl(clazz);
-                        if (packageBaseUrl != null && !packageBaseUrl.isEmpty()) {
-                            // Strip trailing slash from base URL to avoid double slashes
-                            if (packageBaseUrl.endsWith("/")) {
-                                packageBaseUrl = packageBaseUrl.substring(0, packageBaseUrl.length() - 1);
-                            }
-                            resolvedUrl = packageBaseUrl + resolvedUrl;
-                            log.trace("Resolved relative URL using package-level @Endpoint: {}", resolvedUrl);
-                        }
-                    }
-
-                    Type[] typeArgs = extractTypeArguments(field);
-                    Type sendType = typeArgs[0];
-                    Type receiveType = typeArgs[1];
-                    Class<?> receiveClass = toRawClass(receiveType);
-
-                    endpointDefinitions.put(bindingName, wrapped);
-                    endpointBaseUrls.put(bindingName, resolvedUrl);
-                    endpointFieldTypes.put(bindingName, field.getGenericType());
-                    endpointSendTypes.put(bindingName, sendType);
-                    endpointReceiveTypes.put(bindingName, receiveType);
-                    endpointReceiveClasses.put(bindingName, receiveClass);
-
-                    count++;
-                    log.trace(
-                            "Registered REST endpoint: '{}' -> {} [Send={}, Receive={}] (field: {}.{})",
-                            bindingName,
-                            resolvedUrl,
-                            sendType.getTypeName(),
-                            receiveType.getTypeName(),
-                            clazz.getSimpleName(),
-                            field.getName());
                 }
             } catch (Exception e) {
                 log.error("Error scanning class {} for @Endpoint fields", classInfo.getName(), e);
@@ -127,6 +77,61 @@ public class RestClientRegistry {
         }
 
         log.info("Registered {} REST client endpoint(s)", count);
+    }
+
+    private static boolean registerEndpoint(Field field) {
+        int modifiers = field.getModifiers();
+        if (Modifier.isStatic(modifiers) || Modifier.isFinal(modifiers)
+                || !RestClient.class.isAssignableFrom(field.getType())) {
+            return false;
+        }
+        Endpoint annotation = field.getAnnotation(Endpoint.class);
+        if (annotation == null) {
+            return false;
+        }
+
+        Class<?> declaringClass = field.getDeclaringClass();
+        String bindingName = resolveBindingName(field);
+        if (endpointDefinitions.containsKey(bindingName)) {
+            log.debug("Endpoint '{}' already registered, skipping duplicate on {}.{}",
+                    bindingName, declaringClass.getName(), field.getName());
+            return false;
+        }
+
+        Endpoint wrapped = wrapEndpoint(annotation, bindingName);
+        String resolvedUrl = resolveEndpointUrl(declaringClass, wrapped);
+        Type[] typeArgs = extractTypeArguments(field);
+        Type sendType = typeArgs[0];
+        Type receiveType = typeArgs[1];
+
+        endpointDefinitions.put(bindingName, wrapped);
+        endpointBaseUrls.put(bindingName, resolvedUrl);
+        endpointFieldTypes.put(bindingName, field.getGenericType());
+        endpointSendTypes.put(bindingName, sendType);
+        endpointReceiveTypes.put(bindingName, receiveType);
+        endpointReceiveClasses.put(bindingName, toRawClass(receiveType));
+
+        log.trace("Registered REST endpoint: '{}' -> {} [Send={}, Receive={}] (field: {}.{})",
+                bindingName, resolvedUrl, sendType.getTypeName(), receiveType.getTypeName(),
+                declaringClass.getSimpleName(), field.getName());
+        return true;
+    }
+
+    private static String resolveEndpointUrl(Class<?> declaringClass, Endpoint endpoint) {
+        String resolvedUrl = resolveConfiguredUrl(endpoint.url());
+        if (!resolvedUrl.startsWith("/")) {
+            return resolvedUrl;
+        }
+        String packageBaseUrl = resolvePackageBaseUrl(declaringClass);
+        if (packageBaseUrl == null || packageBaseUrl.isEmpty()) {
+            return resolvedUrl;
+        }
+        if (packageBaseUrl.endsWith("/")) {
+            packageBaseUrl = packageBaseUrl.substring(0, packageBaseUrl.length() - 1);
+        }
+        resolvedUrl = packageBaseUrl + resolvedUrl;
+        log.trace("Resolved relative URL using package-level @Endpoint: {}", resolvedUrl);
+        return resolvedUrl;
     }
 
     public static synchronized void reset() {
@@ -420,7 +425,7 @@ public class RestClientRegistry {
     static String resolveConfiguredUrl(String resolved) {
         // If value starts with "registry:" or looks like a bare service name (no scheme),
         // attempt resolution via ServiceRegistry (optional module)
-        if (resolved != null && (resolved.startsWith("registry:") || isBareServiceName(resolved))) {
+        if (resolved != null && (resolved.startsWith(REGISTRY_PREFIX) || isBareServiceName(resolved))) {
             String registryResolved = resolveViaServiceRegistry(resolved);
             if (registryResolved != null) {
                 return registryResolved;
@@ -450,16 +455,14 @@ public class RestClientRegistry {
         try {
             Class<?> registryClass = Class.forName("com.guicedee.service.registry.ServiceRegistry");
             var resolveMethod = registryClass.getMethod("resolve", String.class);
-            String prefixed = value.startsWith("registry:") ? value : "registry:" + value;
+            String prefixed = value.startsWith(REGISTRY_PREFIX) ? value : REGISTRY_PREFIX + value;
             String result = (String) resolveMethod.invoke(null, prefixed);
             if (result != null && !result.equals(prefixed)) {
                 log.trace("Resolved URL via ServiceRegistry: '{}' → '{}'", value, result);
                 return result;
             }
-        } catch (ClassNotFoundException ignored) {
-            // service-registry module not on classpath — skip
-        } catch (java.util.NoSuchElementException ignored) {
-            // Service name not found in registry — fall through to use original value
+        } catch (ClassNotFoundException | java.util.NoSuchElementException ignored) {
+            // Use the original value when the registry or service is unavailable.
         } catch (java.lang.reflect.InvocationTargetException e) {
             if (e.getCause() instanceof java.util.NoSuchElementException) {
                 // Service name not found in registry — fall through
@@ -488,25 +491,15 @@ public class RestClientRegistry {
 
         while (!packageName.isEmpty()) {
             try {
-                if (scanResult == null) {
-                    for (Package pkg : Discovery.registeredPackages()) {
-                        if (pkg.getName().equals(packageName)) {
-                            Endpoint endpoint = pkg.getDeclaredAnnotation(Endpoint.class);
-                            if (endpoint != null && !endpoint.url().isEmpty()) return resolveUrl(endpoint.url());
-                        }
-                    }
+                String url = scanResult == null
+                        ? registeredPackageUrl(packageName)
+                        : scannedPackageUrl(scanResult.getPackageInfo(packageName));
+                if (url != null && !url.isEmpty()) {
+                    return resolveUrl(url);
                 }
-                var packageInfo = scanResult == null ? null : scanResult.getPackageInfo(packageName);
-                if (packageInfo != null) {
-                    var annotationInfo = packageInfo.getDirectAnnotationInfo(Endpoint.class.getName());
-                    if (annotationInfo != null) {
-                        Object urlValue = annotationInfo.getParameterValues().getValue("url");
-                        if (urlValue != null && !urlValue.toString().isEmpty()) {
-                            return resolveUrl(urlValue.toString());
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
+            } catch (Exception failure) {
+                // A failed lookup at this level still allows a parent package to supply the URL.
+                log.debug("Could not resolve @Endpoint on package {}", packageName, failure);
             }
 
             // Move up one package level
@@ -515,6 +508,30 @@ public class RestClientRegistry {
             packageName = packageName.substring(0, lastDot);
         }
         return null;
+    }
+
+    private static String registeredPackageUrl(String packageName) {
+        for (Package pkg : Discovery.registeredPackages()) {
+            if (pkg.getName().equals(packageName)) {
+                Endpoint endpoint = pkg.getDeclaredAnnotation(Endpoint.class);
+                if (endpoint != null && !endpoint.url().isEmpty()) {
+                    return endpoint.url();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String scannedPackageUrl(io.github.classgraph.PackageInfo packageInfo) {
+        if (packageInfo == null) {
+            return null;
+        }
+        var annotation = packageInfo.getDirectAnnotationInfo(Endpoint.class.getName());
+        if (annotation == null) {
+            return null;
+        }
+        Object url = annotation.getParameterValues().getValue("url");
+        return url == null ? null : url.toString();
     }
 
     private static String resolveEnv(String envKey, String defaultValue) {
