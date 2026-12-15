@@ -33,7 +33,6 @@ public class RestClientInheritedEndpointPropertiesTest {
                 .invoke(err -> fail("REST call failed: " + err.getMessage()))
                 .await()
                 .atMost(java.time.Duration.ofSeconds(10));
-        assertNotNull(result);
-        System.out.println("Got: " + result);
+        assertEquals("hello from classurls", result);
     }
 }

@@ -52,6 +52,9 @@ public final class TestHttpServer {
                                 + "|" + body));
                 case "/test" ->
                     req.response().putHeader("Content-Type", "text/plain").end("hello from test server");
+                case "/auth" -> req.response().end(
+                        req.getHeader("Authorization") + "|" + req.getHeader("X-Fixture-Key"));
+                case "/empty" -> req.response().setStatusCode(204).end();
                 case "/classurls/test" ->
                     req.response().putHeader("Content-Type", "text/plain").end("hello from classurls");
                 default -> req.response().setStatusCode(404).end("Not Found: " + path);
