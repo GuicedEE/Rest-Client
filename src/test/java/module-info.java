@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 open module com.guicedee.rest.client.test {
     requires transitive com.guicedee.rest.client;
     requires com.guicedee.guicedinjection;
