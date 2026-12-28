@@ -49,6 +49,53 @@
             <artifactId>vertx-web-client</artifactId>
         </dependency>
         <dependency>
+            <!-- The MicroProfile REST Client 4.0 API served by com.guicedee.rest.client.microprofile. Its CDI API
+                 dependency only supplies RestClient.LITERAL, which this module never touches, so it stays out of the
+                 CDI-free graph. -->
+            <groupId>org.eclipse.microprofile.rest.client</groupId>
+            <artifactId>microprofile-rest-client-api</artifactId>
+            <version>4.0</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>jakarta.enterprise</groupId>
+                    <artifactId>jakarta.enterprise.cdi-api</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Optional: client settings from MicroProfile Config when the runtime carries it. The Guiced Services
+                 wrapper is the module that carries the MicroProfile Config API in every Guiced runtime. -->
+            <groupId>com.guicedee.services</groupId>
+            <artifactId>config-core</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <!-- Optional: the JSON-P and JSON-B entity providers apply when the APIs are present. -->
+            <groupId>jakarta.json</groupId>
+            <artifactId>jakarta.json-api</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.json.bind</groupId>
+            <artifactId>jakarta.json.bind-api</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <!-- Optional: Publisher return types for server-sent events. -->
+            <groupId>com.guicedee.services</groupId>
+            <artifactId>reactive-streams</artifactId>
+            <version>${guiced.version}</version>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
             <groupId>com.guicedee</groupId>
             <artifactId>client</artifactId>
         </dependency>
@@ -59,6 +106,13 @@
         <dependency>
             <groupId>com.guicedee.representations</groupId>
             <artifactId>xml-representation</artifactId>
+        </dependency>
+        <dependency>
+            <!-- Supplies the jakarta.ws.rs RuntimeDelegate the MicroProfile client tests need. At run time any
+                 Jakarta REST implementation that provides one does the same. -->
+            <groupId>com.guicedee</groupId>
+            <artifactId>rest</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

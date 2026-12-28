@@ -11,6 +11,7 @@ module com.guicedee.rest.client {
     exports com.guicedee.rest.client;
     exports com.guicedee.rest.client.annotations;
     exports com.guicedee.rest.client.implementations;
+    exports com.guicedee.rest.client.microprofile;
 
     requires transitive com.guicedee.client;
     requires com.guicedee.telemetry;
@@ -32,6 +33,15 @@ module com.guicedee.rest.client {
     requires jakarta.inject;
     requires com.guicedee.vertx;
 
+    // MicroProfile REST Client engine: CDI free, optional pieces are linked only when present
+    requires transitive microprofile.rest.client.api;
+    requires transitive jakarta.ws.rs;
+    requires jakarta.annotation;
+    requires static io.smallrye.config.core;
+    requires static jakarta.json;
+    requires static jakarta.json.bind;
+    requires static org.reactivestreams;
+
     opens com.guicedee.rest.client to
             com.google.guice,
             tools.jackson.databind;
@@ -43,7 +53,8 @@ module com.guicedee.rest.client {
             tools.jackson.databind;
 
     provides IGuiceModule with
-            RestClientBinder;
+            RestClientBinder,
+            com.guicedee.rest.client.microprofile.MicroProfileRestClientModule;
     provides com.guicedee.client.services.lifecycle.IGuicePreDestroy with
             com.guicedee.rest.client.implementations.RestClientPreDestroy;
     provides IGuicePreStartup with
@@ -51,5 +62,12 @@ module com.guicedee.rest.client {
     provides InjectionPointProvider with
             RestClientInjectionPointProvision;
 
+    provides com.google.inject.gee.BindingAnnotationProvider with
+            com.guicedee.rest.client.microprofile.RestClientBindingAnnotations;
+    provides org.eclipse.microprofile.rest.client.spi.RestClientBuilderResolver with
+            com.guicedee.rest.client.microprofile.GuicedRestClientBuilderResolver;
+
     uses RestClientConfigurator;
+    uses org.eclipse.microprofile.rest.client.spi.RestClientListener;
+    uses com.guicedee.rest.client.microprofile.ProviderInstantiator;
 }

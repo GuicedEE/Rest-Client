@@ -442,6 +442,46 @@ Just add both modules — no additional configuration needed:
 </dependency>
 ```
 
+## 🧩 MicroProfile REST Client 4.0
+
+The module also implements MicroProfile REST Client 4.0. `RestClientBuilder.newBuilder()` resolves to the Guiced builder
+through the `RestClientBuilderResolver` service, and it needs no CDI.
+
+```java
+@Path("/greetings")
+@RegisterRestClient(baseUri = "http://localhost:8080")
+public interface GreetingClient {
+    @GET
+    @Path("/{name}")
+    String greet(@PathParam("name") String name);
+}
+
+GreetingClient client = RestClientBuilder.newBuilder().baseUri(URI.create("http://localhost:8080"))
+        .build(GreetingClient.class);
+```
+
+**Runtime requirements.** A Jakarta REST implementation that supplies a `RuntimeDelegate` must be on the module path;
+`com.guicedee:rest` is the Guiced one, and it is a test dependency here, not a transitive one. MicroProfile Config
+(`com.guicedee.services:config-core`), Jakarta JSON Processing, Jakarta JSON Binding and Reactive Streams are optional
+and linked only when present. JSON-B is the default JSON binding when an implementation is present, as the
+specification requires, and a registered `ContextResolver<Jsonb>` takes precedence; without JSON-B the Guiced default
+Jackson mapper is used.
+
+**Injection.** `MicroProfileRestClientModule` binds `@RestClient`-qualified injection of every interface annotated with
+`@RegisterRestClient`, through Guice. `RestClientFactory` creates the client from the annotation and from MicroProfile
+Config properties named `<interface name>/mp-rest/<name>`, then `<configKey>/mp-rest/<name>` (`url`, `uri`, `scope`,
+`providers`, `connectTimeout`, `readTimeout`, `followRedirects`, `proxyAddress`, `queryParamStyle`,
+`hostnameVerifier`, `keyStore*`, `trustStore*`, `disableDefaultMapper`). The default scope is dependent, as the
+specification defines; a `scope` property or a scope annotation on the interface names another scope, which Guice resolves, so CDI scopes need the
+CDI module. The programmatic builder never reads these properties.
+
+**Performance.** Interface models, URI templates and provider selections are computed once and cached, the shared
+`java.net.http.HttpClient` is reused for clients with the same transport settings, asynchronous calls run on virtual
+threads unless an executor is given.
+
+**Publication note.** The MicroProfile REST Client API 4.0 jar is an automatic module (`microprofile.rest.client.api`)
+with no Guiced Services wrapper yet, so Maven warns when this module is published until one is provided.
+
 ## 🔌 SPI Extension Points
 
 ### `RestClientConfigurator`

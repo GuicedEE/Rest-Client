@@ -5,7 +5,13 @@ open module com.guicedee.rest.client.test {
     requires com.google.guice;
     requires io.vertx.core;
     requires org.junit.jupiter;
+    requires jdk.httpserver;
+    requires microprofile.rest.client.api;
+    requires jakarta.ws.rs;
+    requires jakarta.inject;
+    requires com.guicedee.rest;
 
     exports com.guicedee.rest.client.test;
     exports com.guicedee.rest.client.test.classurls;
+    exports com.guicedee.rest.client.test.microprofile;
 }
