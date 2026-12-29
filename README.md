@@ -475,6 +475,11 @@ Config properties named `<interface name>/mp-rest/<name>`, then `<configKey>/mp-
 specification defines; a `scope` property or a scope annotation on the interface names another scope, which Guice resolves, so CDI scopes need the
 CDI module. The programmatic builder never reads these properties.
 
+**CDI is an add-on.** This module stays CDI free. With the Guiced CDI module on the module path, that module supplies
+the same `@RestClient` clients as CDI beans (scope, creation, disposal and CDI interceptors included) and implements
+`ClientInjectionProvider` to say so, which makes `MicroProfileRestClientModule` skip its own bindings so that each key
+is bound once. Without it, Guice injection above applies unchanged.
+
 **Performance.** Interface models, URI templates and provider selections are computed once and cached, the shared
 `java.net.http.HttpClient` is reused for clients with the same transport settings, asynchronous calls run on virtual
 threads unless an executor is given.

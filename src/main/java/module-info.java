@@ -71,4 +71,5 @@ module com.guicedee.rest.client {
     uses RestClientConfigurator;
     uses org.eclipse.microprofile.rest.client.spi.RestClientListener;
     uses com.guicedee.rest.client.microprofile.ProviderInstantiator;
+    uses com.guicedee.rest.client.microprofile.ClientInjectionProvider;
 }

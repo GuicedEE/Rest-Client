@@ -11,6 +11,9 @@ open module com.guicedee.rest.client.test {
     requires jakarta.inject;
     requires com.guicedee.rest;
 
+    provides com.guicedee.rest.client.microprofile.ClientInjectionProvider with
+            com.guicedee.rest.client.test.microprofile.ClientInjectionProviderTest.Container;
+
     exports com.guicedee.rest.client.test;
     exports com.guicedee.rest.client.test.classurls;
     exports com.guicedee.rest.client.test.microprofile;
