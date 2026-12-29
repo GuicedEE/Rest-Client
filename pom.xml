@@ -49,18 +49,12 @@
             <artifactId>vertx-web-client</artifactId>
         </dependency>
         <dependency>
-            <!-- The MicroProfile REST Client 4.0 API served by com.guicedee.rest.client.microprofile. Its CDI API
-                 dependency only supplies RestClient.LITERAL, which this module never touches, so it stays out of the
-                 CDI-free graph. -->
-            <groupId>org.eclipse.microprofile.rest.client</groupId>
+            <!-- The MicroProfile REST Client 4.0 API served by com.guicedee.rest.client.microprofile, as the Guiced
+                 Services wrapper with a real module descriptor (the upstream jar is an automatic module and cannot be
+                 published as a requirement). The wrapper links to the CDI API only when it is present and does not
+                 carry it, so it stays out of the CDI-free graph. -->
+            <groupId>com.guicedee.services</groupId>
             <artifactId>microprofile-rest-client-api</artifactId>
-            <version>4.0</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>jakarta.enterprise</groupId>
-                    <artifactId>jakarta.enterprise.cdi-api</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>jakarta.ws.rs</groupId>

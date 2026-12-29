@@ -33,7 +33,8 @@ module com.guicedee.rest.client {
     requires jakarta.inject;
     requires com.guicedee.vertx;
 
-    // MicroProfile REST Client engine: CDI free, optional pieces are linked only when present
+    // MicroProfile REST Client engine: CDI free, optional pieces are linked only when present.
+    // microprofile.rest.client.api is the named Guiced Services wrapper (com.guicedee.services:microprofile-rest-client-api).
     requires transitive microprofile.rest.client.api;
     requires transitive jakarta.ws.rs;
     requires jakarta.annotation;
