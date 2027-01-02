@@ -35,8 +35,28 @@ final class ConfigAccess {
         return value(name).map(Boolean::parseBoolean).orElse(false);
     }
 
+    /**
+     * Identifies the configuration the lookups are answered from: the same object for as long as the context class
+     * loader's configuration is the same one, so settings resolved from it stay valid, and another one when the
+     * configuration is released or replaced.
+     */
+    static Object source() {
+        if (!PRESENT) return ABSENT;
+        try {
+            return Impl.config();
+        } catch (RuntimeException | LinkageError unavailable) {
+            return ABSENT;
+        }
+    }
+
+    private static final Object ABSENT = new Object();
+
     /** Keeps the MP Config types out of this class's own linkage. */
     private static final class Impl {
+        static Object config() {
+            return org.eclipse.microprofile.config.ConfigProvider.getConfig();
+        }
+
         static Optional<String> value(String name) {
             return org.eclipse.microprofile.config.ConfigProvider.getConfig().getOptionalValue(name, String.class);
         }

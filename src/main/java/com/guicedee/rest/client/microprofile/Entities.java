@@ -35,8 +35,42 @@ final class Entities {
     private final Registrations configuration;
     private volatile MessageBodyReader<?>[] builtInReaders;
     private volatile MessageBodyWriter<?>[] builtInWriters;
-    private final Map<String, Object> readers = new ConcurrentHashMap<>();
-    private final Map<String, Object> writers = new ConcurrentHashMap<>();
+    private final Selections readers = new Selections();
+    private final Selections writers = new Selections();
+
+    /**
+     * What was selected for a type and a media type. A hit allocates nothing and builds no text: the type is the first
+     * level, the few media types seen for it are compared by their type and subtype.
+     */
+    private static final class Selections {
+        private record Selection(String type, String subtype, Object provider) {}
+
+        private static final Selection[] EMPTY = new Selection[0];
+        private final Map<Class<?>, Selection[]> byType = new ConcurrentHashMap<>();
+
+        Object get(Class<?> raw, MediaType mediaType) {
+            Selection[] known = byType.getOrDefault(raw, EMPTY);
+            String type = mediaType.getType();
+            String subtype = mediaType.getSubtype();
+            for (Selection selection : known) {
+                if (selection.type.equals(type) && selection.subtype.equals(subtype)) return selection.provider;
+            }
+            return null;
+        }
+
+        void put(Class<?> raw, MediaType mediaType, Object provider) {
+            Selection selection = new Selection(mediaType.getType(), mediaType.getSubtype(), provider);
+            byType.merge(raw, new Selection[] {selection}, (old, single) -> {
+                for (Selection present : old) {
+                    // another thread selected the same provider first
+                    if (present.type.equals(selection.type) && present.subtype.equals(selection.subtype)) return old;
+                }
+                Selection[] grown = java.util.Arrays.copyOf(old, old.length + 1);
+                grown[old.length] = selection;
+                return grown;
+            });
+        }
+    }
 
     Entities(ProviderSet providers, Registrations configuration) {
         this.providers = providers;
@@ -87,9 +121,8 @@ final class Entities {
 
     private MessageBodyReader<?> findReader(Class<?> raw, Type generic, Annotation[] annotations, MediaType mediaType) {
         boolean plain = annotations.length == 0 && generic == raw;
-        String key = plain ? raw.getName() + '|' + mediaType.getType() + '/' + mediaType.getSubtype() : null;
-        if (key != null) {
-            Object cached = readers.get(key);
+        if (plain) {
+            Object cached = readers.get(raw, mediaType);
             if (cached != null) return cached == NONE ? null : (MessageBodyReader<?>) cached;
         }
         MessageBodyReader<?> found = null;
@@ -107,7 +140,7 @@ final class Entities {
                 }
             }
         }
-        if (key != null) readers.put(key, found == null ? NONE : found);
+        if (plain) readers.put(raw, mediaType, found == null ? NONE : found);
         return found;
     }
 
@@ -219,9 +252,8 @@ final class Entities {
 
     private MessageBodyWriter<?> findWriter(Class<?> raw, Type generic, Annotation[] annotations, MediaType mediaType) {
         boolean plain = annotations.length == 0 && generic == raw;
-        String key = plain ? raw.getName() + '|' + mediaType.getType() + '/' + mediaType.getSubtype() : null;
-        if (key != null) {
-            Object cached = writers.get(key);
+        if (plain) {
+            Object cached = writers.get(raw, mediaType);
             if (cached != null) return cached == NONE ? null : (MessageBodyWriter<?>) cached;
         }
         MessageBodyWriter<?> found = null;
@@ -239,7 +271,7 @@ final class Entities {
                 }
             }
         }
-        if (key != null) writers.put(key, found == null ? NONE : found);
+        if (plain) writers.put(raw, mediaType, found == null ? NONE : found);
         return found;
     }
 

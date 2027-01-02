@@ -52,6 +52,12 @@ final class ClientEngine implements InvocationHandler {
     private static final Annotation[] NO_ANNOTATIONS = new Annotation[0];
     private static final Object NONE = new Object();
 
+    /** The answer of the converter providers for one parameter, value class and declared type. */
+    private record Resolved(Class<?> raw, Type declared, Object converter) {}
+
+    private static final Object NO_CONVERTER = new Object();
+    private static final Resolved[] NONE_YET = new Resolved[0];
+
     /** What every proxy built by one builder call shares, sub-resources included. */
     static final class Shared {
         final URI baseUri;
@@ -64,7 +70,8 @@ final class ClientEngine implements InvocationHandler {
         final HeaderMap<Object> headers;
         final boolean customMappers;
         final AtomicBoolean closed = new AtomicBoolean();
-        final Map<RestInterface.Param, Object> converters = new ConcurrentHashMap<>();
+        /** The parameter converter resolved for a parameter and the type of a value, or NO_CONVERTER: asked once, not per call. */
+        final Map<RestInterface.Param, Resolved[]> converters = new ConcurrentHashMap<>();
 
         Shared(URI baseUri, ProviderSet providers, Registrations configuration, HttpTransport transport,
                Executor executor, QueryParamStyle queryStyle, HeaderMap<Object> headers) {
@@ -534,16 +541,42 @@ final class ClientEngine implements InvocationHandler {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private String convertElement(RestInterface.Param param, Object value, Type declared) {
         if (value instanceof String text && shared.providers.converters.length == 0) return text;
-        ParamConverterProvider[] providers = shared.providers.converters;
-        if (providers.length > 0) {
-            Class<?> raw = value.getClass();
-            Type generic = declared == null || !RestInterface.raw(declared).isAssignableFrom(raw) ? raw : declared;
-            for (ParamConverterProvider provider : providers) {
-                ParamConverter converter = provider.getConverter(raw, generic, param.annotations);
-                if (converter != null) return converter.toString(value);
-            }
+        if (shared.providers.converters.length > 0) {
+            Object converter = converter(param, value.getClass(), declared);
+            if (converter != NO_CONVERTER) return ((ParamConverter) converter).toString(value);
         }
         return value instanceof Enum<?> e ? e.toString() : HeaderMap.text(value);
+    }
+
+    /**
+     * The converter of the first provider that offers one for the parameter and the class of the value. The providers
+     * answer for the same arguments every time, so the answer is kept and the providers are not asked again.
+     */
+    private Object converter(RestInterface.Param param, Class<?> raw, Type declared) {
+        Resolved[] known = shared.converters.getOrDefault(param, NONE_YET);
+        for (Resolved entry : known) {
+            if (entry.raw == raw && java.util.Objects.equals(entry.declared, declared)) return entry.converter;
+        }
+        Type generic = declared == null || !RestInterface.raw(declared).isAssignableFrom(raw) ? raw : declared;
+        Object found = NO_CONVERTER;
+        for (ParamConverterProvider provider : shared.providers.converters) {
+            ParamConverter<?> converter = provider.getConverter(raw, generic, param.annotations);
+            if (converter != null) {
+                found = converter;
+                break;
+            }
+        }
+        Resolved learned = new Resolved(raw, declared, found);
+        shared.converters.merge(param, new Resolved[] {learned}, (old, single) -> {
+            for (Resolved present : old) {
+                // another thread resolved the same converter first
+                if (present.raw == raw && java.util.Objects.equals(present.declared, declared)) return old;
+            }
+            Resolved[] grown = java.util.Arrays.copyOf(old, old.length + 1);
+            grown[old.length] = learned;
+            return grown;
+        });
+        return found;
     }
 
     // ---- target ----------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import com.google.inject.AbstractModule;
 import com.google.inject.Key;
 import com.guicedee.client.services.lifecycle.IGuiceModule;
 import com.guicedee.client.utils.Discovery;
+import org.eclipse.microprofile.rest.client.RestClientDefinitionException;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
@@ -17,6 +18,8 @@ import java.util.ServiceLoader;
  * property, which is dependent scope by default, as the specification defines. A scope annotation is bound by Guice, so the CDI module supplies the
  * CDI scopes; this module itself uses only Guice and the MicroProfile REST Client API. A container integration can
  * supply the clients as its own beans instead, see {@link ClientInjectionProvider}, in which case nothing is bound here.
+ * An interface in a CDI normal scope without the CDI module fails the start-up with a message that names the interface,
+ * the scope and the module.
  */
 public final class MicroProfileRestClientModule extends AbstractModule implements IGuiceModule<MicroProfileRestClientModule> {
     @Override
@@ -30,8 +33,15 @@ public final class MicroProfileRestClientModule extends AbstractModule implement
     }
 
     private <T> void bindClient(Class<T> api) {
+        Class<? extends Annotation> scope;
+        try {
+            scope = RestClientFactory.scope(api);
+        } catch (RestClientDefinitionException unsupported) {
+            // Reported as it is, so the start-up fails naming the interface, the scope and the module that provides it
+            addError(unsupported.getMessage());
+            return;
+        }
         var binding = bind(Key.get(api, RestClient.class)).toProvider(() -> RestClientFactory.create(api));
-        Class<? extends Annotation> scope = RestClientFactory.scope(api);
         if (scope != null) binding.in(scope);
     }
 }

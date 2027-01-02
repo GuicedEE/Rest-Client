@@ -27,10 +27,33 @@ final class Tls {
     private Tls() {
     }
 
+    /** The material a context is built from. The stores and the verifier are the objects themselves, not copies. */
+    private record Material(KeyStore trustStore, KeyStore keyStore, String keyPassword) {}
+
+    private record Verified(SSLContext delegate, HostnameVerifier verifier) {}
+
+    /**
+     * Contexts already built. A client built again with the same stores, which is what a dependent injection does, gets
+     * the context that was built before, and through it the same HTTP client, instead of a new context and a new
+     * client, with its own selector thread, each time.
+     */
+    private static final BoundedCache<Material, SSLContext> CONTEXTS = new BoundedCache<>(32);
+    private static final BoundedCache<Verified, SSLContext> VERIFYING = new BoundedCache<>(32);
+
+    static void clear() {
+        CONTEXTS.clear();
+        VERIFYING.clear();
+    }
+
     /** Builds a context from the stores, or returns the given context when there is nothing to build. */
     static SSLContext context(SSLContext given, KeyStore trustStore, KeyStore keyStore, char[] keyPassword) {
         if (given != null) return given;
         if (trustStore == null && keyStore == null) return null;
+        Material material = new Material(trustStore, keyStore, keyPassword == null ? null : new String(keyPassword));
+        return CONTEXTS.get(material, key -> build(trustStore, keyStore, keyPassword));
+    }
+
+    private static SSLContext build(KeyStore trustStore, KeyStore keyStore, char[] keyPassword) {
         try {
             TrustManagerFactory trust = null;
             if (trustStore != null) {
@@ -53,9 +76,14 @@ final class Tls {
 
     /**
      * Wraps the context so a client's hostname verifier decides about the host, as the verifier of a JAX-RS client does.
-     * The JDK check against the certificate is switched off for these engines; the verifier replaces it.
+     * The JDK check against the certificate is switched off for these engines; the verifier replaces it. The same
+     * context and verifier give the same wrapper.
      */
     static SSLContext verifying(SSLContext delegate, HostnameVerifier verifier) {
+        return VERIFYING.get(new Verified(delegate, verifier), key -> wrap(delegate, verifier));
+    }
+
+    private static SSLContext wrap(SSLContext delegate, HostnameVerifier verifier) {
         SSLContext base = delegate;
         if (base == null) {
             try {

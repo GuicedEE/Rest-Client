@@ -480,9 +480,31 @@ the same `@RestClient` clients as CDI beans (scope, creation, disposal and CDI i
 `ClientInjectionProvider` to say so, which makes `MicroProfileRestClientModule` skip its own bindings so that each key
 is bound once. Without it, Guice injection above applies unchanged.
 
-**Performance.** Interface models, URI templates and provider selections are computed once and cached, the shared
-`java.net.http.HttpClient` is reused for clients with the same transport settings, asynchronous calls run on virtual
-threads unless an executor is given.
+**Performance.** Interface models, URI templates and provider selections are computed once and cached, and the shared
+`java.net.http.HttpClient` is reused for clients with the same transport settings. For an injected `@RestClient`
+(dependent scope builds a client per injection) the work that does not change between injections is done once per
+interface, not once per client:
+
+- The annotation and the MicroProfile Config properties of the interface are read once and kept (`RestClientSettings`),
+  with the provider classes, the loaded key and trust stores and the hostname verifier. They stay valid while the
+  MicroProfile Config of the context class loader is the same one, and are read again when it is replaced or after
+  `RestClientFactory.reset()`, which the context's pre-destroy service calls. A property changed in place on a live
+  configuration is therefore not seen by later injections until then.
+- A client with a custom SSL context, trust or key store or hostname verifier shares its TLS context, and through it its
+  JDK `HttpClient`, with every client built from the same material. The TLS contexts and the HTTP clients are kept in
+  small bounded caches (32 entries each, least recently used first), so distinct material cannot accumulate JDK clients,
+  each with a selector thread.
+- The converter a `ParamConverterProvider` offers for a parameter and a value class, and the body reader or writer
+  selected for a type and a media type, are remembered per client without building keys per call.
+- Asynchronous calls run on virtual threads unless an executor is given.
+
+`InjectionCostTest` measures what one injection costs (config lookups, key store loads, bytes, JDK client threads) and
+writes the figures to `target/injection-cost.txt`.
+
+**Scopes without CDI.** A `scope` property or scope annotation that is a CDI normal scope (`@ApplicationScoped`,
+`@RequestScoped`, ...) needs the CDI module to bind it. Without the module, the start-up fails with a message that names
+the interface, the scope and the CDI module, not Guice's "No scope is bound" error; `jakarta.inject.Singleton` and the
+default dependent scope need nothing.
 
 **Publication note.** The MicroProfile REST Client API 4.0 jar is an automatic module (`microprofile.rest.client.api`)
 with no Guiced Services wrapper yet, so Maven warns when this module is published until one is provided.

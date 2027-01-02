@@ -18,21 +18,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The wire. One JDK {@link HttpClient} serves every client built with the same transport settings, so building a
- * client per call does not multiply connection pools or selector threads. A client built with a custom SSL context,
- * trust material or hostname verifier owns its own HttpClient, because that material belongs to it alone.
+ * client per call does not multiply connection pools or selector threads. That holds for a client with a custom SSL
+ * context, trust material or hostname verifier as well: {@link Tls} hands out one context per material, so clients
+ * built from the same material have the same settings. The clients are kept in a bounded cache, so distinct material
+ * does not accumulate HTTP clients without limit; one that is evicted is reclaimed when no client uses it any more.
  */
 final class HttpTransport {
     /** The settings that decide which HttpClient is used. */
     record Settings(long connectTimeoutMillis, long readTimeoutMillis, boolean followRedirects, String proxyHost,
                     int proxyPort, SSLContext sslContext, boolean hostnameVerified) {
-        boolean shareable() {
-            return sslContext == null && !hostnameVerified;
-        }
-
         Settings withoutRead() {
             return new Settings(connectTimeoutMillis, 0, followRedirects, proxyHost, proxyPort, sslContext,
                     hostnameVerified);
@@ -41,7 +38,7 @@ final class HttpTransport {
 
     /** Headers the JDK client does not let a caller set. */
     private static final Set<String> RESTRICTED = Set.of("connection", "content-length", "expect", "host", "upgrade");
-    private static final Map<Settings, HttpClient> SHARED = new ConcurrentHashMap<>();
+    private static final BoundedCache<Settings, HttpClient> SHARED = new BoundedCache<>(32);
 
     private final HttpClient client;
     private final Duration readTimeout;
@@ -49,7 +46,11 @@ final class HttpTransport {
     HttpTransport(Settings settings) {
         this.readTimeout = settings.readTimeoutMillis() > 0 ? Duration.ofMillis(settings.readTimeoutMillis()) : null;
         Settings key = settings.withoutRead();
-        this.client = key.shareable() ? SHARED.computeIfAbsent(key, HttpTransport::create) : create(key);
+        this.client = SHARED.get(key, HttpTransport::create);
+    }
+
+    static void clear() {
+        SHARED.clear();
     }
 
     private static HttpClient create(Settings settings) {
